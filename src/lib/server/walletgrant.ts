@@ -8,6 +8,7 @@ import { makeInterval } from "../interval";
 import { open, randomToken, seal } from "../secret";
 import { audit } from "./audit";
 import type { Store } from "../store";
+import { judgeStatus, saveJudgeGrant } from "./judge";
 
 /** The wallet's consent page must be finished within this time. */
 export const PENDING_GRANT_TTL_MS = 15 * 60_000;
@@ -22,6 +23,8 @@ export interface PendingRecord {
   cap: Amount;
   interval: string;
   createdAt: number;
+  /** "judge": the owner's one-time setup of the shared judge wallet (judge.ts); the grant is saved there, not under a user. */
+  target?: "judge";
 }
 
 export interface GrantRecord {
@@ -57,6 +60,7 @@ async function startInner(a: {
   origin: string;
   capMinor: number;
   now?: () => number;
+  target?: "judge";
 }): Promise<{ ok: true; redirectUrl: string } | { ok: false; reason: "wallet_refused" | "wallet_unreachable" }> {
   const now = a.now?.() ?? Date.now();
   try {
@@ -81,6 +85,7 @@ async function startInner(a: {
       cap,
       interval,
       createdAt: now,
+      ...(a.target ? { target: a.target } : {}),
     };
     await a.store.put("grant_pending", state, rec);
     return { ok: true, redirectUrl: pending.redirectUrl };
@@ -103,7 +108,7 @@ async function finishInner(a: {
   interactRef: string;
   hash: string;
   now?: () => number;
-}): Promise<{ ok: boolean; userId?: string }> {
+}): Promise<{ ok: boolean; userId?: string; judge?: true }> {
   const now = a.now?.() ?? Date.now();
   if (!a.state) return { ok: false };
   // Check the hash on a non-consuming read first, so a forged callback cannot burn the real one.
@@ -114,7 +119,7 @@ async function finishInner(a: {
   if (!p) return { ok: false };
   try {
     const t = await a.wallet.continueGrant({ continueUri: p.continueUri, continueToken: open(p.continueToken), interactRef: a.interactRef });
-    await saveGrant(a.store, p.userId, {
+    const grant = {
       accessToken: t.accessToken,
       manageUrl: t.manageUrl,
       continueUri: t.continueUri,
@@ -122,10 +127,12 @@ async function finishInner(a: {
       expiresAt: t.expiresIn ? now + t.expiresIn * 1000 : undefined,
       cap: p.cap,
       interval: p.interval,
-    });
+    };
+    if (p.target === "judge") return { ok: await saveJudgeGrant(a.store, grant, now), judge: true }; // false = already locked
+    await saveGrant(a.store, p.userId, grant);
     return { ok: true, userId: p.userId };
   } catch (e) {
-    if (e instanceof OpError) return { ok: false, userId: p.userId };
+    if (e instanceof OpError) return p.target === "judge" ? { ok: false, judge: true } : { ok: false, userId: p.userId };
     throw e;
   }
 }
@@ -144,16 +151,30 @@ export async function startWalletConnect(a: Start): ReturnType<typeof startInner
   return r;
 }
 
-export async function finishWalletConnect(a: Parameters<typeof finishInner>[0]): Promise<{ ok: boolean }> {
+export async function finishWalletConnect(a: Parameters<typeof finishInner>[0]): Promise<{ ok: boolean; judge?: true }> {
   const r = await finishInner(a);
+  if (r.judge) {
+    await audit(a.store, null, "wallet_callback", { outcome: r.ok ? "connected" : "failed" });
+    return { ok: r.ok, judge: true };
+  }
   // With an unknown or expired state there is no person to attach it to: console line only.
   await audit(a.store, r.userId ?? null, "wallet_callback", { outcome: r.ok ? "connected" : "failed" });
   return { ok: r.ok };
 }
 
-/** For the home screen: is a wallet connected, and what weekly limit did the person agree to. No tokens, no URLs. */
-export async function walletStatus(store: Store, userId: string): Promise<{ ok: true; connected: boolean; cap: Amount | null; interval?: string }> {
+/**
+ * For the home screen: is a wallet connected, and what weekly limit applies. No tokens, no URLs.
+ * A person without their own wallet gets the shared JUDGE wallet's limit, with this week's judge-wallet
+ * total summed on the server (judge: true).
+ */
+export async function walletStatus(
+  store: Store,
+  userId: string,
+  now: number = Date.now(),
+): Promise<{ ok: true; connected: boolean; cap: Amount | null; interval?: string; judge?: true; spent?: Amount; resetsOn?: string }> {
   const g = await store.get<GrantRecord>("grants", userId);
-  if (!g) return { ok: true, connected: false, cap: null };
-  return { ok: true, connected: true, cap: g.cap ?? null, ...(g.interval ? { interval: g.interval } : {}) };
+  if (g) return { ok: true, connected: true, cap: g.cap ?? null, ...(g.interval ? { interval: g.interval } : {}) };
+  const j = await judgeStatus(store, now);
+  if (j) return { ok: true, connected: true, judge: true, ...j };
+  return { ok: true, connected: false, cap: null };
 }

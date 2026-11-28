@@ -1031,10 +1031,10 @@ export default function Home() {
     if (!firebaseConfigured()) return;
     try {
       const [w, st] = await Promise.all([
-        api<{ connected: boolean; cap: WalletView["cap"]; interval?: string }>("/api/wallet/status", {}),
+        api<{ connected: boolean; cap: WalletView["cap"]; interval?: string; judge?: boolean; spent?: WalletView["spent"]; resetsOn?: string }>("/api/wallet/status", {}),
         api<{ hasPasskey: boolean }>("/api/setup/status", {}),
       ]);
-      if (w.ok) setWallet({ connected: Boolean(w.connected), cap: w.cap ?? null, interval: w.interval });
+      if (w.ok) setWallet({ connected: Boolean(w.connected), cap: w.cap ?? null, interval: w.interval, ...(w.judge ? { judge: true, spent: w.spent, resetsOn: w.resetsOn } : {}) });
       if (st.ok) setHasPasskey(Boolean(st.hasPasskey));
     } catch {
       /* the cards then say "connect" or "shown after you start": nothing invented */
@@ -1053,7 +1053,7 @@ export default function Home() {
   const week = weekBars(receipts ?? [], nowMs, capAsset?.assetCode ?? "USD", capAsset?.assetScale ?? 2);
   const limitPct = left.kind === "left" && BigInt(left.limit.value) > BigInt(0) ? Number((BigInt(left.spent.value) * BigInt(100)) / BigInt(left.limit.value)) : null;
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-  const sayLeft = () => void speak(leftSentence(left)).catch(() => undefined);
+  const sayLeft = () => void speak(leftSentence(left, Boolean(wallet?.judge))).catch(() => undefined);
 
   const orbMode: OrbMode = live.active ? (live.paused ? "idle" : "listening") : listening ? "listening" : begun && liveUsable && !live.failed && !ready ? "connecting" : "idle";
   const statusLabel = working ? "Thinking" : orbMode === "listening" ? "Listening" : live.active && live.paused ? "Paused" : orbMode === "connecting" ? "Connecting" : "Ready";
@@ -1080,10 +1080,12 @@ export default function Home() {
       <div className="dash" inert={!begun} data-tab={tab}>
         <Rail tab={sheet ? "settings" : "home"} onTab={onTab} onTalk={onMic} onSettings={() => setSheet("settings")} />
         <main className="board" id="top">
-          <BoardTop name="" today={today} connected={connected} onConnect={firebaseConfigured() ? () => void connectWallet() : undefined} onSettings={() => setSheet("settings")} />
+          <BoardTop name="" today={today} connected={connected} judge={Boolean(wallet?.judge)} onConnect={firebaseConfigured() ? () => void connectWallet() : undefined} onSettings={() => setSheet("settings")} />
           {noteEl}
           <section className="row-1">
             <WalletStack
+              judge={Boolean(wallet?.judge)}
+              resetsOn={wallet?.resetsOn}
               name=""
               payCode={code}
               left={left}

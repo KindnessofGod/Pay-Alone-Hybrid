@@ -18,6 +18,10 @@ export interface WalletView {
   connected: boolean;
   cap: Amount | null;
   interval?: string;
+  /** The shared judge test wallet: `spent` is the server's sum of ALL judge-wallet payments this week. */
+  judge?: boolean;
+  spent?: Amount;
+  resetsOn?: string;
 }
 
 export type LeftView = { kind: "connect" } | { kind: "checking" } | { kind: "left"; left: Amount; limit: Amount; spent: Amount; leftPct: number };
@@ -45,6 +49,11 @@ export function mondayStartMs(now: number): number {
 /** receipts null = not loaded yet: say "checking" rather than showing a full limit that may be wrong. */
 export function leftThisWeek(w: WalletView | null, receipts: SummaryReceipt[] | null, now: number): LeftView {
   if (!w || !w.connected || !w.cap) return { kind: "connect" };
+  if (w.judge && w.spent) {
+    const limit = BigInt(w.cap.value);
+    const left = limit > BigInt(w.spent.value) ? limit - BigInt(w.spent.value) : BigInt(0);
+    return { kind: "left", left: { ...w.cap, value: left.toString() }, limit: w.cap, spent: w.spent, leftPct: limit > BigInt(0) ? Number((left * BigInt(100)) / limit) : 0 };
+  }
   if (receipts === null) return { kind: "checking" };
   const from = periodStartMs(w.interval, now) ?? mondayStartMs(now);
   let spent = BigInt(0);
@@ -61,9 +70,10 @@ export function leftThisWeek(w: WalletView | null, receipts: SummaryReceipt[] | 
 }
 
 /** The sentence "Say it aloud" speaks: our template, built from the same numbers as the card. */
-export function leftSentence(v: LeftView): string {
+export function leftSentence(v: LeftView, judge = false): string {
   if (v.kind === "connect") return "Connect your test wallet to see what is left to spend this week.";
   if (v.kind === "checking") return "I am still checking what is left to spend this week. Please try again in a moment.";
+  if (judge) return `The shared judge wallet has ${speakPlain(v.left)} left this week, of ${speakPlain(v.limit)}. It is test money.`;
   return `You have ${speakPlain(v.left)} left to spend this week, of ${speakPlain(v.limit)}.`;
 }
 

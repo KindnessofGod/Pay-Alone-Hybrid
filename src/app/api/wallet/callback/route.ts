@@ -10,20 +10,21 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
   const u = new URL(req.url);
   let ok = false;
+  let judge = false;
   try {
     if (serverReady() && realRail()) {
-      ok = (
-        await finishWalletConnect({
-          store: getStore(),
-          wallet: gateway("wallet"),
-          state: u.searchParams.get("state") ?? "",
-          interactRef: u.searchParams.get("interact_ref") ?? "",
-          hash: u.searchParams.get("hash") ?? "",
-        })
-      ).ok;
+      const r = await finishWalletConnect({
+        store: getStore(),
+        wallet: gateway("wallet"),
+        state: u.searchParams.get("state") ?? "",
+        interactRef: u.searchParams.get("interact_ref") ?? "",
+        hash: u.searchParams.get("hash") ?? "",
+      });
+      ok = r.ok;
+      judge = Boolean(r.judge); // the owner's one-time judge-wallet setup (judge-setup route)
     }
   } catch (e) {
     console.error("wallet callback error", e instanceof Error ? e.name : "unknown"); // name only, never details
   }
-  return new Response(null, { status: 303, headers: { location: `${appOrigin(req.url)}/?wallet=${ok ? "connected" : "failed"}`, "cache-control": "no-store" } });
+  return new Response(null, { status: 303, headers: { location: judge ? `${appOrigin(req.url)}/judge-setup?result=${ok ? "saved" : "failed"}` : `${appOrigin(req.url)}/?wallet=${ok ? "connected" : "failed"}`, "cache-control": "no-store" } });
 }

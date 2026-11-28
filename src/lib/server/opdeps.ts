@@ -7,6 +7,7 @@ import { open } from "../secret";
 import type { Store } from "../store";
 import type { PayDeps } from "./payflow";
 import { loadGrant, saveGrant } from "./walletgrant";
+import { loadJudgeGrant, updateJudgeTokens, walletSource } from "./judge";
 
 export { saveGrant, type GrantRecord } from "./walletgrant";
 
@@ -29,12 +30,14 @@ export function opPayDeps(a: {
   payerUrl: string;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
-}): Required<Pick<PayDeps, "quote" | "pay" | "walletReady">> {
+}): Required<Pick<PayDeps, "quote" | "pay" | "walletReady" | "walletSource">> {
   const now = () => a.now?.() ?? Date.now();
   const sleep = a.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
   return {
-    walletReady: async (userId) => (await a.store.get("grants", userId)) !== null,
+    // Own grant first; otherwise the shared judge wallet if the owner has set it up (judge.ts).
+    walletSource: (userId) => walletSource(a.store, userId),
+    walletReady: async (userId) => (await walletSource(a.store, userId)) !== null,
 
     quote: async (_userId, payee, amountMinor) => {
       const receiver = await a.merchant.getWallet(a.receiverUrl);
@@ -52,13 +55,15 @@ export function opPayDeps(a: {
     },
 
     pay: async (userId, quoteId) => {
-      const g = await loadGrant(a.store, userId);
+      const judge = (await walletSource(a.store, userId)) === "judge";
+      const g = judge ? await loadJudgeGrant(a.store) : await loadGrant(a.store, userId);
       if (!g) throw new OpError("grant_rejected", "No wallet is connected.");
       let token = g.token;
       if (g.expiresAt !== undefined && now() >= g.expiresAt - REFRESH_EARLY_MS) {
         const r = await a.wallet.rotateToken({ manageUrl: g.manageUrl, accessToken: token });
         token = r.accessToken;
-        await saveGrant(a.store, userId, {
+        if (judge) await updateJudgeTokens(a.store, { accessToken: r.accessToken, manageUrl: r.manageUrl, expiresAt: r.expiresIn ? now() + r.expiresIn * 1000 : undefined });
+        else await saveGrant(a.store, userId, {
           accessToken: r.accessToken,
           manageUrl: r.manageUrl,
           continueUri: g.continueUri,

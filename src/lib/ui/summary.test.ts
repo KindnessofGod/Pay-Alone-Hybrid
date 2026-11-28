@@ -100,3 +100,17 @@ describe("recent customers on the shop page (codes only)", () => {
     expect(parseRecents(null)).toEqual([]);
   });
 });
+
+describe("leftThisWeek for the shared judge wallet", () => {
+  it("uses the server's sum of ALL judge payments, not this person's receipts", () => {
+    const cap = { value: "1000", assetCode: "USD", assetScale: 2 };
+    const v = leftThisWeek({ connected: true, cap, judge: true, spent: { ...cap, value: "350" } }, [], NOW);
+    expect(v).toMatchObject({ kind: "left", left: { value: "650" }, spent: { value: "350" }, leftPct: 65 });
+    expect(leftThisWeek({ connected: true, cap, judge: true, spent: { ...cap, value: "5000" } }, null, NOW)).toMatchObject({ kind: "left", left: { value: "0" } });
+  });
+  it("says it is the shared wallet in the spoken sentence", () => {
+    const cap = { value: "1000", assetCode: "USD", assetScale: 2 };
+    const v = leftThisWeek({ connected: true, cap, judge: true, spent: { ...cap, value: "350" } }, [], NOW);
+    expect(leftSentence(v, true)).toContain("shared judge wallet");
+  });
+});

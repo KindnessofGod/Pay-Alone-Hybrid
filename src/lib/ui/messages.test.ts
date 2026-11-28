@@ -27,3 +27,13 @@ describe("shop request messages", () => {
     }
   });
 });
+
+describe("judge wallet messages", () => {
+  it("says why, in plain words", () => {
+    expect(approvalMessage({ ok: false, reason: "judge_over_payment" })).toBe("The judge wallet allows up to $2 per payment. Nothing was sent.");
+    expect(approvalMessage({ ok: false, reason: "judge_user_day" })).toContain("5 payments a day");
+    expect(approvalMessage({ ok: false, reason: "judge_hour" })).toContain("busy");
+    expect(approvalMessage({ ok: false, reason: "judge_week", resetsOn: "Friday" })).toBe("The shared judge wallet has used its weekly limit. It resets on Friday. Nothing was sent.");
+    expect(approvalMessage({ ok: false, reason: "judge_week" })).toContain("used its weekly limit");
+  });
+});
