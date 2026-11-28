@@ -2,7 +2,8 @@
 // browser's own voice as the fallback. Browser only; nothing here runs on the server.
 "use client";
 import { createSpeaker, type Audio, type Model, type Playing } from "./tts";
-import { pickVoice } from "./voice";
+import { chooseVoice, speedRate, type Speed } from "./voice";
+import { langByCode, type LangCode } from "./languages";
 
 const KOKORO_URL = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm"; // pinned exact version
 const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
@@ -26,8 +27,15 @@ async function loadKokoro(): Promise<Model> {
   } catch {
     tts = await load("wasm");
   }
-  return { generate: (text) => tts.generate(text, { voice: KOKORO_VOICE }) };
+  return { generate: (text) => tts.generate(text, { voice: KOKORO_VOICE, speed: speed === "slow" ? 0.85 : speed === "fast" ? 1.2 : 1 }) };
 }
+
+// The person's speech settings for OUR voices (the browser voice and Kokoro). The Live voice speaks at its own pace.
+let voiceLang: LangCode = "en";
+let speed: Speed = "normal";
+export const setVoiceLang = (l: LangCode) => void (voiceLang = l);
+export const setVoiceSpeed = (s: Speed) => void (speed = s);
+export const getVoiceSpeed = (): Speed => speed;
 
 let ctx: AudioContext | undefined;
 function audioContext(): AudioContext {
@@ -74,9 +82,16 @@ export function browserVoice(text: string): Playing {
   }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  const voice = pickVoice(speechSynthesis.getVoices?.() ?? []);
+  let ls: Storage | undefined;
+  try {
+    ls = window.localStorage;
+  } catch {
+    ls = undefined;
+  }
+  const voice = chooseVoice(speechSynthesis.getVoices?.() ?? [], voiceLang, ls); // the most natural installed voice for the language, remembered
   if (voice) u.voice = voice;
-  u.rate = 0.95;
+  u.lang = voice?.lang ?? langByCode(voiceLang).bcp47;
+  u.rate = speedRate(speed);
   // Chrome sometimes never fires onend; never wait longer than the sentence could take.
   const t = setTimeout(finish, 3_000 + text.length * 120);
   void done.then(() => clearTimeout(t));

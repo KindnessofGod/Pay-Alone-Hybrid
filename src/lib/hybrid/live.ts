@@ -14,7 +14,9 @@ import type { Understood } from "./understand";
 import type { Contact } from "./crosscheck";
 import { decideLivePayment, promisesDetails } from "./livepay";
 import type { DeviceCheckResult } from "./nanocheck";
-import { exactInstruction, matchesTemplate, stillOnTrack } from "./exact";
+import type { Amount } from "../money";
+import { validateCommand, type CommandCheck } from "./commands";
+import { exactInstruction, matchesTemplate, stillOnTrack, type NameRules, type Verdict } from "./exact";
 
 export const LIVE_MODEL = "gemini-3.1-flash-live-preview"; // first Gemini Developer API model on firebase.google.com/docs/ai-logic/live-api
 export const LIVE_FLAG_KEY = "payalone_live";
@@ -90,8 +92,11 @@ export function createMicGate<T>(send: (chunk: T) => void) {
 
 // ---- the one tool ---------------------------------------------------------------------------------
 
-export type ToolResponse = { shown: boolean; reason?: string; names?: string[] };
-export type ToolOutcome = { kind: "response"; response: ToolResponse } | { kind: "tripwire"; secret: SecretKind };
+export type ToolResponse = { shown: boolean; reason?: string; names?: string[]; note?: string };
+export type CommandOk = Extract<CommandCheck, { ok: true }>;
+export type ToolOutcome = { kind: "response"; response: ToolResponse } | { kind: "tripwire"; secret: SecretKind } | { kind: "command"; check: CommandOk; response: ToolResponse };
+/** What the model hears when an app command is accepted. The app speaks the answer from its own templates. */
+export const COMMAND_NOTE = "The app is doing it and will speak the answer itself. Say nothing more.";
 type ProposalResult = Extract<Understood, { kind: "proposal" }>;
 
 export interface ToolDeps {
@@ -103,6 +108,8 @@ export interface ToolDeps {
   /** Opens the existing Approve card. False if the app could not (the dialog said no). */
   present: (r: ProposalResult, said: string, meta?: { deviceCheck: "agree" | "unavailable" }) => Promise<boolean>;
   onTripwire: (secret: SecretKind) => void;
+  /** The wallet grant's weekly limit, so an app limit above it is refused before anything is shown. */
+  walletCap?: () => Amount | null;
   /**
    * Gemini Nano on this device reads the same transcript again (nanocheck.ts). Runs after the plain-code check and
    * before the card. Without it (tests, no Nano) the card opens on the plain-code check alone, marked "rules".
@@ -114,13 +121,14 @@ export interface ToolDeps {
 
 /** The arguments are checked in plain code against our own transcript (livepay.ts); they never open anything alone. */
 export async function handleToolCall(call: { name: string; args?: unknown }, d: ToolDeps): Promise<ToolOutcome> {
-  if (call.name !== "propose_payment") return { kind: "response", response: { shown: false, reason: "unknown_tool" } };
+  if (call.name !== "propose_payment" && call.name !== "app_command") return { kind: "response", response: { shown: false, reason: "unknown_tool" } };
   const said = d.latestInput();
   const trip = spokenSecret(said);
   if (trip.tripped) {
     d.onTripwire(trip.kind ?? "pin");
     return { kind: "tripwire", secret: trip.kind ?? "pin" };
   }
+  if (call.name === "app_command") return handleCommand(call.args, said, d);
   let v = decideLivePayment(call.args, said, d.contacts, d.limitMinor());
   let used = said;
   // A follow-up ("Yes, Tunde") may hold only part of the request: also try the last two, then three, turns
@@ -156,6 +164,22 @@ export async function handleToolCall(call: { name: string; args?: unknown }, d: 
   }
 }
 
+/** The model only proposes a command; plain code checks it against our transcript. Running it is the page's job. */
+function handleCommand(args: unknown, said: string, d: ToolDeps): ToolOutcome {
+  const cap = { walletCap: d.walletCap?.() ?? null };
+  let v = validateCommand(args, said, cap);
+  // A follow-up ("yes") may hold only part of the request: also try the last two, then three, turns joined.
+  const recent = d.recentInputs?.() ?? [];
+  for (let n = 2; !v.ok && v.reason === "amount_not_heard" && n <= Math.min(3, recent.length); n++) {
+    const joined = recent.slice(-n).join(" ").trim();
+    if (spokenSecret(joined).tripped) break;
+    const w = validateCommand(args, joined, cap);
+    if (w.ok) v = w;
+  }
+  if (!v.ok) return { kind: "response", response: { shown: false, reason: v.reason } };
+  return { kind: "command", check: v, response: { shown: true, note: COMMAND_NOTE } };
+}
+
 // ---- the session loop -----------------------------------------------------------------------------
 
 type Part = { type?: string; inlineData?: { mimeType?: string; data?: string } };
@@ -174,11 +198,20 @@ export interface LiveSessionLike {
   close(): Promise<void>;
 }
 
+export type FallbackReason = "mismatch_amount" | "mismatch_name" | "no_start";
+export type SpeakExactResult = "spoken" | "mismatch" | "no_start" | "failed";
+/** Live may take this long to start talking after we hand it a template. */
+export const EXACT_START_MS = 3_000;
+const fallbackOf = (v: Verdict): FallbackReason => (v.reason === "name" || v.reason === "other_name" ? "mismatch_name" : v.reason === "empty" ? "no_start" : "mismatch_amount");
+
 export type LiveEnd = "ended" | "tripwire" | "error";
 export interface LiveDeps {
   contacts: Contact[];
   limitMinor: () => string;
   present: ToolDeps["present"];
+  walletCap?: ToolDeps["walletCap"];
+  /** Runs a validated app command (the page speaks the answer from its own template). card: it opened an approval card. */
+  onCommand?: (c: CommandOk) => Promise<{ ok: boolean; card?: boolean }>;
   deviceCheck?: ToolDeps["deviceCheck"];
   onCheck?: ToolDeps["onCheck"];
   /** Fallback only: the existing understand() path, used when the model promised details but never called the tool. */
@@ -192,7 +225,9 @@ export interface LiveDeps {
   /** Base64 16-bit PCM at 24 kHz from the model. Not called while output is muted. */
   onAudioOut: (b64: string) => void;
   /** The model said something other than our template while reading it: the page speaks the template itself. No content. */
-  onMismatch?: () => void;
+  onMismatch?: (reason?: FallbackReason) => void;
+  /** Our own voice takes over from Live, and the fixed word why: a wrong amount, a wrong name, or Live never started. */
+  onFallback?: (reason: FallbackReason) => void;
   /** The person talked over the model: drop any audio still queued. */
   onInterrupted?: () => void;
   /** Called once. code is a fixed word for the audit event, never text. */
@@ -221,7 +256,7 @@ export function liveErrorCode(e: unknown): string {
   return "other";
 }
 
-export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMuted?: boolean } = {}) {
+export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMuted?: boolean; commandWaitMs?: number } = {}) {
   let turns: LiveTurn[] = [];
   let ended = false;
   let muted = Boolean(opts.startMuted);
@@ -232,10 +267,12 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
   // we are having the model read one of our templates (so it cannot hear itself or a PIN).
   const holds = { user: false, card: false, exact: false };
   const syncGate = () => (holds.user || holds.card || holds.exact ? gate.pause() : gate.resume());
-  type Exact = { template: string; buf: string; prevMuted: boolean; done: (r: "spoken" | "mismatch" | "failed") => void };
+  type Exact = { template: string; rules: NameRules; buf: string; prevMuted: boolean; started: boolean; startTimer?: ReturnType<typeof setTimeout>; done: (r: SpeakExactResult) => void };
   let exact: Exact | null = null;
   let restoreMuted: boolean | null = null; // set after an aborted read: drop the rest of that turn, then go back to this
   let exactQueue: Promise<unknown> = Promise.resolve();
+  const pendingCmds: CommandOk[] = []; // validated app commands, run once the model's own turn is over
+  let cmdTimer: ReturnType<typeof setTimeout> | undefined;
   const turnWaiters: (() => void)[] = []; // sendText(..., {wait}) callers, released when a model turn completes
 
   const finish = async (how: LiveEnd, code?: string, detail?: { reason: string; closeCode?: number }) => {
@@ -243,6 +280,8 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
     ended = true;
     gate.pause();
     exact?.done("failed");
+    clearTimeout(cmdTimer);
+    pendingCmds.length = 0;
     turnWaiters.splice(0).forEach((r) => r());
     try {
       await session.close();
@@ -285,14 +324,20 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
     if (c.interrupted) return endExact(e, "failed", true);
     if (c.outputTranscription?.text) {
       e.buf += c.outputTranscription.text;
-      if (!stillOnTrack(e.template, e.buf).ok) return endExact(e, "mismatch", !c.turnComplete);
+      const v = stillOnTrack(e.template, e.buf, e.rules);
+      if (!v.ok) return endExact(e, "mismatch", !c.turnComplete, fallbackOf(v));
     }
-    if (c.turnComplete) endExact(e, matchesTemplate(e.template, e.buf).ok ? "spoken" : "mismatch", false);
+    if (c.turnComplete) {
+      const v = matchesTemplate(e.template, e.buf, e.rules);
+      if (v.ok) endExact(e, "spoken", false);
+      else endExact(e, v.reason === "empty" ? "no_start" : "mismatch", false, fallbackOf(v));
+    }
   }
 
-  function endExact(e: Exact, r: "spoken" | "mismatch" | "failed", cut: boolean) {
+  function endExact(e: Exact, r: SpeakExactResult, cut: boolean, why?: FallbackReason) {
     if (exact !== e) return;
     exact = null;
+    clearTimeout(e.startTimer);
     holds.exact = false;
     syncGate();
     if (cut) {
@@ -301,18 +346,21 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
       muted = true;
       restoreMuted = e.prevMuted;
     } else muted = e.prevMuted;
-    if (r === "mismatch") d.onMismatch?.();
+    if (r === "mismatch") d.onMismatch?.(why);
+    if (why && (r === "mismatch" || r === "no_start")) d.onFallback?.(why);
     e.done(r);
   }
 
-  function runExact(template: string, timeoutMs: number): Promise<"spoken" | "mismatch" | "failed"> {
+  function runExact(template: string, o: { timeoutMs: number; startMs: number; names?: string[] }): Promise<SpeakExactResult> {
     return new Promise((resolve) => {
       if (ended || !session.sendTextRealtime) return resolve("failed");
       let timer: ReturnType<typeof setTimeout> | undefined;
       const e: Exact = {
         template,
+        rules: { names: o.names, contacts: d.contacts.map((c) => c.name) },
         buf: "",
         prevMuted: muted,
+        started: false,
         done: (r) => {
           clearTimeout(timer);
           resolve(r);
@@ -322,9 +370,35 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
       holds.exact = true;
       syncGate();
       muted = false;
-      timer = setTimeout(() => endExact(e, "failed", true), timeoutMs);
+      timer = setTimeout(() => endExact(e, "failed", true), o.timeoutMs);
+      e.startTimer = setTimeout(() => !e.started && endExact(e, "no_start", true, "no_start"), o.startMs); // Live has not begun to speak: our own voice takes over
       session.sendTextRealtime(exactInstruction(template)).catch(() => endExact(e, "failed", false));
     });
+  }
+
+  /** The model keeps talking after a tool answer; we drop its words (the app speaks our own template), then run the command. */
+  function queueCommand(c: CommandOk) {
+    if (restoreMuted === null) restoreMuted = muted;
+    muted = true;
+    pendingCmds.push(c);
+    clearTimeout(cmdTimer);
+    cmdTimer = setTimeout(() => void flushCommands(), opts.commandWaitMs ?? 4_000);
+  }
+  async function flushCommands() {
+    clearTimeout(cmdTimer);
+    for (const c of pendingCmds.splice(0)) {
+      if (ended) return;
+      try {
+        const r = await d.onCommand?.(c);
+        if (r?.ok && r.card) {
+          holds.card = true; // an approval card is open: no audio goes to Live and its voice stays silent
+          syncGate();
+          muted = true;
+        }
+      } catch {
+        /* a failed command changes nothing */
+      }
+    }
   }
 
   async function onMessage(m: Msg) {
@@ -336,6 +410,10 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
         if (t.tripped) return trip(t.kind ?? "pin"); // the words are never shown or kept
       }
       const reading = exact; // one of our templates is being read by the model right now
+      if (reading && !reading.started && (c.outputTranscription?.text || (c.modelTurn?.parts ?? []).some((p) => p.inlineData?.data))) {
+        reading.started = true; // it has begun to speak
+        clearTimeout(reading.startTimer);
+      }
       if (reading) checkExact(reading, c);
       const heard = muted || reading || restoreMuted !== null ? { ...c, outputTranscription: undefined } : c; // not heard (or our own template), so not shown either
       if (c.interrupted) d.onInterrupted?.();
@@ -347,9 +425,10 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
       }
       if (c.turnComplete) turnWaiters.splice(0).forEach((r) => r());
       if (c.turnComplete && restoreMuted !== null) {
-        muted = restoreMuted;
+        muted = holds.card ? true : restoreMuted;
         restoreMuted = null;
       }
+      if (c.turnComplete && !reading && pendingCmds.length) await flushCommands();
       if (c.turnComplete && !reading) await fallback();
       if (!muted) for (const p of c.modelTurn?.parts ?? []) if (p.inlineData?.data && (p.inlineData.mimeType ?? "").startsWith("audio/")) d.onAudioOut(p.inlineData.data);
     } else if (m.type === "toolCall") {
@@ -362,6 +441,7 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
             recentInputs: () => turns.filter((t) => t.who === "you").slice(-3).map((t) => t.text.trim()),
             contacts: d.contacts,
             limitMinor: d.limitMinor,
+            walletCap: d.walletCap,
             deviceCheck: d.deviceCheck,
             onCheck: d.onCheck,
             present: async (r, said, meta) => {
@@ -379,6 +459,7 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
           out = { kind: "response", response: { shown: false, reason: "failed" } };
         }
         if (out.kind === "tripwire" || ended) return; // nothing further is sent
+        if (out.kind === "command") queueCommand(out.check);
         d.onTool?.({ shown: out.response.shown, reason: out.response.shown ? "ok" : (out.response.reason ?? "failed"), call, response: out.response });
         await session.sendFunctionResponses([{ ...(call.id ? { id: call.id } : {}), name: call.name, response: out.response }]);
       }
@@ -428,10 +509,11 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
     },
     /**
      * Has the model read one of OUR templates aloud, word for word, and checks what it actually said. Result:
-     * "spoken", "mismatch" (it said something else: audio is cut, the page speaks the template itself) or "failed".
+     * "spoken", "mismatch" (a wrong amount or name was said: audio is cut, the page speaks the template itself),
+     * "no_start" (Live did not begin to speak in time) or "failed". Calls queue, so lines never talk over each other.
      */
-    speakExact: (template: string, o: { timeoutMs?: number } = {}) => {
-      const run = exactQueue.then(() => runExact(template, o.timeoutMs ?? 20_000));
+    speakExact: (template: string, o: { timeoutMs?: number; startMs?: number; names?: string[] } = {}): Promise<SpeakExactResult> => {
+      const run = exactQueue.then(() => runExact(template, { timeoutMs: o.timeoutMs ?? 20_000, startMs: o.startMs ?? EXACT_START_MS, names: o.names }));
       exactQueue = run.catch(() => undefined);
       return run;
     },

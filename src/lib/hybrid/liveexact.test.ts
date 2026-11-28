@@ -31,8 +31,8 @@ function setup() {
   const { s, sent, push } = pushSession();
   const out: string[] = [];
   const d = {
-    contacts: [], limitMinor: () => "1", present: async () => true, onTurns: vi.fn(), onTripwire: vi.fn(),
-    onAudioOut: (b: string) => void out.push(b), onInterrupted: vi.fn(), onEnd: vi.fn(), onMismatch: vi.fn(),
+    contacts: [{ id: "c1", name: "Mama Ade" }, { id: "c2", name: "Tunde" }], limitMinor: () => "1", present: async () => true, onTurns: vi.fn(), onTripwire: vi.fn(),
+    onAudioOut: (b: string) => void out.push(b), onInterrupted: vi.fn(), onEnd: vi.fn(), onMismatch: vi.fn(), onFallback: vi.fn(),
   } as unknown as LiveDeps;
   const c = runLive(s, d, { startMuted: true });
   return { c, sent, push, out, d };
@@ -99,6 +99,85 @@ describe("speakExact", () => {
     expect(d.onMismatch).toHaveBeenCalledTimes(1);
     expect(d.onInterrupted).toHaveBeenCalled();
     expect(out).toEqual(["A1"]);
+    await c.stop();
+  });
+
+  it("harmless differences do not cut: other words, number words, a dropped fact-free word", async () => {
+    const { c, push, out, d } = setup();
+    const p = c.speakExact(T);
+    await tick();
+    push(audio("A1"));
+    push(said("Sure! You're paying Tunde, three thousand naira, "));
+    push(audio("A2"));
+    push(said("okay."));
+    push({ type: "serverContent", turnComplete: true });
+    expect(await p).toBe("spoken");
+    expect(out).toEqual(["A1", "A2"]);
+    expect(d.onFallback).not.toHaveBeenCalled();
+    await c.stop();
+  });
+
+  it("another saved name is a name mismatch, with the reason", async () => {
+    const { c, push, d } = setup();
+    const p = c.speakExact(T);
+    await tick();
+    push(said("You are paying Tunde 3,000 naira to Mama Ade "));
+    expect(await p).toBe("mismatch");
+    expect(d.onFallback).toHaveBeenCalledWith("mismatch_name");
+    await c.stop();
+  });
+
+  it("a wrong amount is an amount mismatch, with the reason", async () => {
+    const { c, push, d } = setup();
+    const p = c.speakExact(T);
+    await tick();
+    push(said("You are paying Tunde 5,000 naira. "));
+    expect(await p).toBe("mismatch");
+    expect(d.onFallback).toHaveBeenCalledWith("mismatch_amount");
+    await c.stop();
+  });
+
+  it("a finished turn that misses the name is a name mismatch", async () => {
+    const { c, push, d } = setup();
+    const p = c.speakExact(T);
+    await tick();
+    push(said("You are paying 3,000 naira."));
+    push({ type: "serverContent", turnComplete: true });
+    expect(await p).toBe("mismatch");
+    expect(d.onFallback).toHaveBeenCalledWith("mismatch_name");
+    await c.stop();
+  });
+
+  it("names given by the caller (a shop) must be said", async () => {
+    const { c, push, d } = setup();
+    const p = c.speakExact("Please check this payment. 500 naira to Corner Shop.", { names: ["Corner Shop"] });
+    await tick();
+    push(said("Please check this payment. 500 naira to the shop."));
+    push({ type: "serverContent", turnComplete: true });
+    expect(await p).toBe("mismatch");
+    expect(d.onFallback).toHaveBeenCalledWith("mismatch_name");
+    await c.stop();
+  });
+
+  it("no start: nothing said or played within startMs cuts it and reports no_start", async () => {
+    const { c, d, out } = setup();
+    const r = await c.speakExact(T, { startMs: 20, timeoutMs: 2000 });
+    expect(r).toBe("no_start");
+    expect(d.onFallback).toHaveBeenCalledWith("no_start");
+    expect(d.onInterrupted).toHaveBeenCalled();
+    expect(out).toEqual([]);
+    await c.stop();
+  });
+
+  it("audio alone counts as started", async () => {
+    const { c, push } = setup();
+    const p = c.speakExact(T, { startMs: 30, timeoutMs: 2000 });
+    await tick();
+    push(audio("A1"));
+    await new Promise((r) => setTimeout(r, 60));
+    push(said(T));
+    push({ type: "serverContent", turnComplete: true });
+    expect(await p).toBe("spoken");
     await c.stop();
   });
 
