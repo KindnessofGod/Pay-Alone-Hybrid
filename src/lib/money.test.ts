@@ -96,3 +96,22 @@ describe("amounts said in words", () => {
     expect(amountFromSpeech("two k", "USD", 2)?.saidNaira).toBe("2,000");
   });
 });
+
+describe("naira to the wallet's currency (integer maths)", () => {
+  it("₦20,000 is $14.77 at the CBN rate, rounded down", async () => {
+    const { nairaKoboToWalletMinor } = await import("./money");
+    expect(nairaKoboToWalletMinor("2000000", { assetCode: "USD", assetScale: 2 })).toBe("1477");
+    expect(nairaKoboToWalletMinor("2000000", { assetCode: "USD", assetScale: 4 })).toBe("147713");
+  });
+  it("naira wallets keep kobo as they are, and other assets are not supported", async () => {
+    const { nairaKoboToWalletMinor } = await import("./money");
+    expect(nairaKoboToWalletMinor("2000000", { assetCode: "NGN", assetScale: 2 })).toBe("2000000");
+    expect(nairaKoboToWalletMinor("2000000", { assetCode: "EUR", assetScale: 2 })).toBeNull();
+  });
+  it("nothing that rounds to zero, nothing that is not digits", async () => {
+    const { nairaKoboToWalletMinor } = await import("./money");
+    expect(nairaKoboToWalletMinor("100", { assetCode: "USD", assetScale: 2 })).toBeNull();
+    expect(nairaKoboToWalletMinor("12.5", { assetCode: "USD", assetScale: 2 })).toBeNull();
+    expect(nairaKoboToWalletMinor("0", { assetCode: "NGN", assetScale: 2 })).toBeNull();
+  });
+});

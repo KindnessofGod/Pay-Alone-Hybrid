@@ -42,6 +42,10 @@ const EVENT_WORDS: Record<string, string> = {
   intent: "Request read",
   chat_reply: "Chat reply",
   voice_ready: "Voice ready",
+  limit_start: "App limit, start",
+  limit_finish: "App limit, approval",
+  voice_fallback: "Backup voice used",
+  app_command: "Voice command",
   error: "Error",
 };
 const OUTCOME_WORDS: Record<string, string> = { ok: "ok", fail: "failed", connected: "connected", failed: "failed", refused: "refused", unreachable: "unreachable", weak: "weak PIN", wrong: "wrong PIN", locked: "locked" };
@@ -52,7 +56,7 @@ export function activityLine(e: EventView, locale?: string): string {
 }
 
 /** Printed after the event name, in this order. Anything else on a saved row is never shown. */
-const DEBUG_KEYS = ["reason", "code", "where", "method", "method_offered", "action", "state", "speech", "mode", "choice", "tab", "index", "kind", "source", "engine", "shown", "ok", "simulated", "guarded", "cloud_raced", "chars", "count", "ms", "voice", "asset"];
+const DEBUG_KEYS = ["reason", "code", "where", "method", "method_offered", "action", "state", "speech", "mode", "choice", "tab", "index", "kind", "source", "engine", "shown", "ok", "simulated", "guarded", "cloud_raced", "chars", "count", "ms", "voice", "asset", "command", "result"];
 
 /** One saved step for the debug list: t (ms since page load), event, outcome and the whitelisted fields. */
 export function debugLine(e: EventView, locale?: string): string {

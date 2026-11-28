@@ -221,7 +221,7 @@ export function ActivityCard({ receipts, onAll }: { receipts: SummaryReceipt[] |
   );
 }
 
-export function SafetyTiles({ fingerprint, limit, payCode, onSayCode }: { fingerprint: boolean | null; limit: Amount | null; payCode: string | null; onSayCode?: () => void }) {
+export function SafetyTiles({ fingerprint, limit, appLimit = null, payCode, onSayCode }: { fingerprint: boolean | null; limit: Amount | null; appLimit?: Amount | null; payCode: string | null; onSayCode?: () => void }) {
   return (
     <section className="row-3" id="safety" aria-label="Safety">
       <div className="safe">
@@ -236,6 +236,7 @@ export function SafetyTiles({ fingerprint, limit, payCode, onSayCode }: { finger
         <span>
           <b>{limit ? "Limit set by your wallet" : "No limit yet"}</b>
           <span>{limit ? `${bigAmount(limit)} a week; it refuses more` : "Connect your test wallet to set one"}</span>
+          {appLimit && <span>Pay Alone limit: {bigAmount(appLimit)} a week</span>}
         </span>
       </div>
       <button type="button" className="safe safe-btn" id="code" onClick={onSayCode} disabled={!payCode}>

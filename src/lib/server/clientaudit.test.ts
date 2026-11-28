@@ -183,6 +183,12 @@ describe("full step log: every client event, only its own checked fields", () =>
     expect(v({ event: "demo_opened", name: "Mama Put" })).toEqual({ event: "demo_opened", fields: { outcome: "ok" } }); // /demo page opened: nothing else is kept
     expect(v({ event: "live_tool", shown: true, reason: "approve_card" })).toEqual({ event: "live_tool", fields: { outcome: "ok", shown: true, reason: "approve_card" } });
     expect(v({ event: "template_mismatch", text: "You are paying Tunde 5000" })).toEqual({ event: "template_mismatch", fields: { outcome: "ok" } });
+    expect(v({ event: "voice_fallback", reason: "mismatch_amount", text: "500 to Tunde" })).toEqual({ event: "voice_fallback", fields: { outcome: "ok", reason: "mismatch_amount" } });
+    for (const reason of ["mismatch_name", "no_start", "not_connected"]) expect(v({ event: "voice_fallback", reason })?.fields).toMatchObject({ reason });
+    expect(v({ event: "voice_fallback", reason: "Tunde said 500" })).toBeNull();
+    expect(v({ event: "app_command", command: "set_app_limit", result: "shown", value: "20000" })).toEqual({ event: "app_command", fields: { outcome: "ok", command: "set_app_limit", result: "shown" } });
+    expect(v({ event: "app_command", command: "what_is_left", result: "refused", reason: "over_limit" })).toEqual({ event: "app_command", fields: { outcome: "ok", command: "what_is_left", result: "refused" } });
+    expect(v({ event: "app_command", command: "transfer_all", result: "done" })).toBeNull();
     expect(v({ event: "live_turn", who: "person", chars: 24, text: "send 5000 to Tunde" })).toEqual({ event: "live_turn", fields: { outcome: "ok", who: "person", chars: 24 } });
     expect(v({ event: "live_turn", who: "Tunde", chars: 2 })).toBeNull();
     expect(v({ event: "live_tool", shown: false, reason: "amount_not_heard" })).toEqual({ event: "live_tool", fields: { outcome: "ok", shown: false, reason: "amount_not_heard" } });

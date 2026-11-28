@@ -7,6 +7,7 @@
 import type { Contact, Proposal } from "./crosscheck";
 import { parseBareAmount } from "./dialog";
 import { langByCode, stringsFor, type LangCode } from "./languages";
+import { COMMANDS_INSTRUCTION } from "./commandtext";
 
 export type LivePayReason = "unknown_payee" | "amount_not_heard" | "over_limit" | "not_ready";
 export type LivePayResult = { ok: true; proposal: Proposal } | { ok: false; reason: LivePayReason; names?: string[] };
@@ -99,7 +100,8 @@ export function liveInstruction(contacts: Contact[], pronunciation: Record<strin
     `When the message is exactly "[app opened]", greet them at once with this: "${S.greetFirst}" ` +
     `When the message is exactly "[app opened again]", greet them with this: "${S.greetBack}" ` +
     'When a message starts with "Read this exactly, word for word, nothing else:", say only the text after the colon, word for word, in the same language it is written in. Add nothing, change no number or name, and do not call any tool. ' +
-    "Never say that a payment has been made or approved."
+    COMMANDS_INSTRUCTION +
+    " Never say that a payment has been made or approved."
   );
 }
 

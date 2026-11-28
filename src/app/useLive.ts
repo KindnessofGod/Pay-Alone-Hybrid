@@ -1,13 +1,13 @@
 "use client";
 // React glue for Gemini Live, the default conversation engine (?live=0 turns it off). The rules live in src/lib/hybrid/live.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { closeCodeOf, liveErrorCode, runLive, sanitizeReason, type LiveController, type LiveDeps, type LiveTurn } from "@/lib/hybrid/live";
+import { closeCodeOf, liveErrorCode, runLive, sanitizeReason, type LiveController, type LiveDeps, type LiveTurn, type SpeakExactResult } from "@/lib/hybrid/live";
 import { createPlayer, startMic } from "@/lib/hybrid/liveAudio";
 import { reportEvent } from "@/lib/firebase/client";
 import type { LangCode } from "@/lib/hybrid/languages";
 import type { DeviceCheckResult } from "@/lib/hybrid/nanocheck";
 
-export type LiveHandlers = Pick<LiveDeps, "contacts" | "limitMinor" | "present" | "understand" | "onTripwire" | "deviceCheck"> & {
+export type LiveHandlers = Pick<LiveDeps, "contacts" | "limitMinor" | "present" | "understand" | "onTripwire" | "deviceCheck" | "walletCap" | "onCommand"> & {
   /** The Nano double-check finished (agree, mismatch or unavailable). A fixed word; the page lights the strip. */
   onCheck?: (c: DeviceCheckResult) => void;
   /** Live ended by itself (socket closed or failed), not because the person stopped it. */
@@ -79,6 +79,8 @@ export function useLive(handlers: LiveHandlers) {
         contacts: h.current.contacts,
         understand: (said) => h.current.understand!(said),
         limitMinor: () => h.current.limitMinor(),
+        walletCap: () => h.current.walletCap?.() ?? null,
+        onCommand: (cmd) => (h.current.onCommand ? h.current.onCommand(cmd) : Promise.resolve({ ok: false })),
         deviceCheck: h.current.deviceCheck ? (said, lp) => h.current.deviceCheck!(said, lp) : undefined,
         onCheck: (c) => {
           reportEvent({ event: "live_check", result: c.result, source: c.source }); // a fixed word and a source, no content
@@ -101,6 +103,7 @@ export function useLive(handlers: LiveHandlers) {
           h.current.onTripwire(s);
         },
         onMismatch: () => reportEvent({ event: "template_mismatch" }), // a count only, never the words
+        onFallback: (reason) => reportEvent({ event: "voice_fallback", reason }), // a fixed word: why our own voice took over
         onAudioOut: (b) => p.play(b),
         onInterrupted: () => p.flush(),
         onEnd: (how, code, detail) => {
@@ -148,9 +151,9 @@ export function useLive(handlers: LiveHandlers) {
     setPausedState(v);
   }, []);
   /** Our own sentence in the Live voice. "failed" when there is no session. */
-  const speakExact = useCallback(async (t: string): Promise<"spoken" | "mismatch" | "failed"> => {
+  const speakExact = useCallback(async (t: string, names?: string[]): Promise<SpeakExactResult> => {
     if (!ctrl.current) return "failed";
-    const r = await ctrl.current.speakExact(t);
+    const r = await ctrl.current.speakExact(t, names ? { names } : {});
     // the turn ends before the sound does: wait for the tail, so nothing (the next sentence, the browser's listening) starts on top of it
     const tail = playerRef.current?.pendingMs() ?? 0;
     if (tail > 0) await new Promise((x) => setTimeout(x, tail + 120));

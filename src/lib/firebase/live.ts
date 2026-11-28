@@ -6,6 +6,7 @@ import { firebaseAI } from "./client";
 import { LIVE_MODEL, type LiveSessionLike } from "../hybrid/live";
 import type { Contact } from "../hybrid/crosscheck";
 import { liveInstruction } from "../hybrid/livepay";
+import { APP_COMMANDS, appCommandDeclaration } from "../hybrid/commands";
 import type { LangCode } from "../hybrid/languages";
 
 export async function connectLive(contacts: Contact[], pronunciation: Record<string, string> = {}, lang: LangCode = "en"): Promise<LiveSessionLike> {
@@ -32,6 +33,17 @@ export async function connectLive(contacts: Contact[], pronunciation: Record<str
                 amount_naira: Schema.number({ description: "The amount in naira, as the person said it." }),
                 request: Schema.string({ description: "The person's own words about the payment." }),
               },
+            }),
+          },
+          {
+            name: "app_command",
+            description: appCommandDeclaration().description,
+            parameters: Schema.object({
+              properties: {
+                command: Schema.enumString({ enum: [...APP_COMMANDS], description: appCommandDeclaration().parameters.properties.command.description }),
+                value: Schema.string({ description: appCommandDeclaration().parameters.properties.value.description }),
+              },
+              optionalProperties: ["value"],
             }),
           },
         ],

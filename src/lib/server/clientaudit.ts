@@ -5,6 +5,7 @@
 import type { Store } from "../store";
 import { audit, type AuditFields } from "./audit";
 import { HttpError } from "./http";
+import { APP_COMMANDS } from "../hybrid/commands";
 
 export const CLIENT_ERROR_CODES = ["understand_failed", "chat_failed", "mic_failed", "start_failed", "approve_failed", "history_failed"] as const;
 /** Chrome speech errors as the app reports them: only a code, never a transcript. */
@@ -48,6 +49,8 @@ const STEP_EVENTS: Record<string, { fields?: Record<string, Check>; optional?: R
   live_tool: { fields: { shown: bool, reason: word } },
   live_check: { fields: { result: oneOf("agree", "mismatch", "unavailable"), source: oneOf(...SOURCES) } }, // the Nano double-check on a Live payment: a fixed word, no content
   handoff: { fields: { to: oneOf("device", "cloud"), reason: oneOf("offline", "live_closed", "restored") } }, // cloud <-> device voice switch
+  voice_fallback: { fields: { reason: oneOf("mismatch_amount", "mismatch_name", "no_start", "not_connected") } }, // why our own voice took over from Live: a fixed word
+  app_command: { fields: { command: oneOf(...APP_COMMANDS), result: oneOf("done", "shown", "refused", "unknown") } }, // a voice or typed command ran: which one, never the value
   template_mismatch: {}, // Live said something other than our template and our own voice took over: a count, never the words
   live_turn: { fields: { who: oneOf("person", "assistant"), chars: int(100_000) } },
   client_error: { outcome: "fail", fields: { where: word, code: word } },

@@ -106,7 +106,7 @@ function question(s: DialogState, cs: Contact[]): { say: string; asked: Asked } 
 }
 
 const HELP = (cs: Contact[]) =>
-  `I can send money to people in your list. Say who to pay and how much, for example, send five thousand naira to ${cs[0]?.name ?? "someone"}. I will read it back, and you approve it with your PIN, typed on the keys. You can say cancel at any time. Who would you like to pay?`;
+  `I can send money to people in your list. Say who to pay and how much, for example, send five thousand naira to ${cs[0]?.name ?? "someone"}. I will read it back, and you approve it with your PIN, typed on the keys. You can say cancel at any time. You can also ask what is left, hear your last receipt or pay code, speak slower or faster, change language, set my limit, or open history or settings. Who would you like to pay?`;
 
 const NOT_UNDERSTOOD = (cs: Contact[], n: number) =>
   n === 1

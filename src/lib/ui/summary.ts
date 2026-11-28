@@ -13,6 +13,12 @@ export interface SummaryReceipt {
   ref?: string;
 }
 
+/** The limit that really applies: the app's own weekly limit when it is lower than the wallet's (same currency only). */
+export function effectiveCap(walletCap: Amount | null, appLimit: Amount | null): Amount | null {
+  if (!walletCap || !appLimit || !sameAsset(walletCap, appLimit)) return walletCap;
+  return BigInt(appLimit.value) < BigInt(walletCap.value) ? appLimit : walletCap;
+}
+
 /** What the server knows about the connected wallet: the weekly limit from the grant and its repeat interval. */
 export interface WalletView {
   connected: boolean;

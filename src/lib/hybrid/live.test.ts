@@ -428,3 +428,111 @@ describe("live error detail for the step log (no digits, no free text)", () => {
     expect(closeCodeOf({ code: 99999 })).toBeUndefined();
   });
 });
+
+describe("handleToolCall: app_command (the model proposes, plain code decides)", () => {
+  const cmd = (command: string, value?: unknown) => ({ name: "app_command", args: { command, ...(value === undefined ? {} : { value }) } });
+  it("a read-only command is validated and handed back to run, answered shown:true", async () => {
+    const d = toolDeps({ latestInput: () => "what's left this week" });
+    const r = await handleToolCall(cmd("what_is_left"), d);
+    expect(r).toEqual({ kind: "command", check: { ok: true, command: "what_is_left" }, response: { shown: true, note: expect.any(String) } });
+    expect(d.present).not.toHaveBeenCalled();
+  });
+  it("set_speed and set_language carry a checked value", async () => {
+    const d = toolDeps({ latestInput: () => "speak faster" });
+    expect(await handleToolCall(cmd("set_speed", "fast"), d)).toMatchObject({ kind: "command", check: { ok: true, command: "set_speed", speed: "fast" } });
+    expect(await handleToolCall(cmd("set_speed", "warp"), d)).toEqual({ kind: "response", response: { shown: false, reason: "bad_value" } });
+    expect(await handleToolCall(cmd("set_language", "yo"), d)).toMatchObject({ kind: "command", check: { lang: "yo" } });
+  });
+  it("set_app_limit passes only when the amount is in the transcript", async () => {
+    const d = toolDeps({ latestInput: () => "set my limit to twenty thousand naira" });
+    expect(await handleToolCall(cmd("set_app_limit", "20000"), d)).toMatchObject({ kind: "command", check: { ok: true, command: "set_app_limit", nairaKobo: "2000000" } });
+    expect(await handleToolCall(cmd("set_app_limit", "50000"), d)).toEqual({ kind: "response", response: { shown: false, reason: "amount_not_heard" } });
+  });
+  it("a follow-up ('yes') may use the person's last turns", async () => {
+    const d = toolDeps({ latestInput: () => "yes please", recentInputs: () => ["set my limit to twenty thousand naira", "yes please"] });
+    expect(await handleToolCall(cmd("set_app_limit", "20000"), d)).toMatchObject({ kind: "command", check: { nairaKobo: "2000000" } });
+  });
+  it("set_app_limit above the wallet's limit is refused", async () => {
+    const d = toolDeps({ latestInput: () => "set my limit to twenty thousand naira", walletCap: () => ({ value: "1000", assetCode: "USD", assetScale: 2 }) });
+    expect(await handleToolCall(cmd("set_app_limit", "20000"), d)).toEqual({ kind: "response", response: { shown: false, reason: "over_wallet_limit" } });
+  });
+  it("an unknown command is refused", async () => {
+    expect(await handleToolCall(cmd("delete_everything"), toolDeps())).toEqual({ kind: "response", response: { shown: false, reason: "unknown_command" } });
+  });
+  it("the PIN tripwire runs first", async () => {
+    const d = toolDeps({ latestInput: () => "my pin is 4 8 2 6" });
+    expect(await handleToolCall(cmd("help"), d)).toEqual({ kind: "tripwire", secret: "pin" });
+    expect(d.onTripwire).toHaveBeenCalledWith("pin");
+  });
+});
+
+describe("runLive: app_command runs after the model's own turn, in plain code", () => {
+  const say = (t: string) => ({ type: "serverContent", inputTranscription: { text: t } });
+  const call = (command: string, value?: string) => ({ type: "toolCall", functionCalls: [{ id: "f9", name: "app_command", args: { command, ...(value ? { value } : {}) } }] });
+  const audio = { type: "serverContent", modelTurn: { parts: [{ type: "inlineData", inlineData: { mimeType: "audio/pcm", data: "ZZZ" } }] } };
+  const done = { type: "serverContent", turnComplete: true };
+
+  it("answers the model at once, drops the model's own words, then runs the command when its turn is over", async () => {
+    const { s, sent } = mockSession([say("what's left this week"), call("what_is_left"), audio, done]);
+    const onCommand = vi.fn(async () => ({ ok: true }));
+    const deps = liveDeps({ onCommand });
+    const c = runLive(s, deps);
+    await settle();
+    expect(sent.responses).toEqual([{ id: "f9", name: "app_command", response: { shown: true, note: expect.any(String) } }]);
+    expect(deps.onAudioOut).not.toHaveBeenCalled(); // the app speaks the answer itself, from our template
+    expect(onCommand).toHaveBeenCalledWith({ ok: true, command: "what_is_left" });
+    await c.stop();
+  });
+  it("the model's voice is back after the command", async () => {
+    const { s } = mockSession([say("help"), call("help"), audio, done, { ...audio, modelTurn: { parts: [{ type: "inlineData", inlineData: { mimeType: "audio/pcm", data: "NEXT" } }] } }]);
+    const deps = liveDeps({ onCommand: vi.fn(async () => ({ ok: true })) });
+    const c = runLive(s, deps);
+    await settle();
+    expect(deps.onAudioOut).toHaveBeenCalledWith("NEXT");
+    expect(deps.onAudioOut).not.toHaveBeenCalledWith("ZZZ");
+    await c.stop();
+  });
+  it("runs even if the model's turn never completes (time limit)", async () => {
+    const { s } = mockSession([say("help"), call("help")]);
+    const onCommand = vi.fn(async () => ({ ok: true }));
+    const c = runLive(s, liveDeps({ onCommand }), { commandWaitMs: 15 });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(onCommand).toHaveBeenCalledTimes(1);
+    await c.stop();
+  });
+  it("a refused command is answered with the reason and never runs", async () => {
+    const { s, sent } = mockSession([say("set my limit to 20000 naira"), call("set_app_limit", "50000"), done]);
+    const onCommand = vi.fn(async () => ({ ok: true }));
+    const c = runLive(s, liveDeps({ onCommand }));
+    await settle();
+    expect(sent.responses[0]).toMatchObject({ response: { shown: false, reason: "amount_not_heard" } });
+    expect(onCommand).not.toHaveBeenCalled();
+    await c.stop();
+  });
+  it("set_app_limit that opens the approval card closes the microphone until the card is done", async () => {
+    const { s } = mockSession([say("set my limit to 20000 naira"), call("set_app_limit", "20000"), done]);
+    const onCommand = vi.fn(async () => ({ ok: true, card: true }));
+    const c = runLive(s, liveDeps({ onCommand }));
+    await settle();
+    expect(onCommand).toHaveBeenCalledWith({ ok: true, command: "set_app_limit", nairaKobo: "2000000" });
+    expect(c.isMicPaused()).toBe(true);
+    c.resume();
+    expect(c.isMicPaused()).toBe(false);
+    await c.stop();
+  });
+  it("a command that throws changes nothing and the session goes on", async () => {
+    const { s } = mockSession([say("help"), call("help"), done]);
+    const c = runLive(s, liveDeps({ onCommand: vi.fn(async () => { throw new Error("x"); }) }));
+    await settle();
+    expect(c.isMicPaused()).toBe(false);
+    await c.stop();
+  });
+  it("onTool reports the command name word only, never the value", async () => {
+    const { s } = mockSession([say("speak faster"), call("set_speed", "fast"), done]);
+    const onTool = vi.fn();
+    const c = runLive(s, liveDeps({ onTool, onCommand: vi.fn(async () => ({ ok: true })) }));
+    await settle();
+    expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ shown: true, reason: "ok", call: expect.objectContaining({ name: "app_command" }) }));
+    await c.stop();
+  });
+});

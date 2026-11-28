@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addRecent, parseRecents } from "./recents";
-import { leftThisWeek, leftSentence, periodStartMs, weekBars, type SummaryReceipt } from "./summary";
+import { effectiveCap, leftThisWeek, leftSentence, periodStartMs, weekBars, type SummaryReceipt } from "./summary";
 
 const usd = (value: string) => ({ value, assetCode: "USD", assetScale: 2 });
 const cap = usd("5000");
@@ -99,4 +99,13 @@ describe("recent customers on the shop page (codes only)", () => {
     expect(parseRecents("nope")).toEqual([]);
     expect(parseRecents(null)).toEqual([]);
   });
+});
+
+describe("effectiveCap: the lower of the wallet's limit and the app's own limit", () => {
+  const usd = (value: string) => ({ value, assetCode: "USD", assetScale: 2 });
+  it("is the wallet limit when there is no app limit", () => expect(effectiveCap(usd("5000"), null)).toEqual(usd("5000")));
+  it("is the app limit when it is lower", () => expect(effectiveCap(usd("5000"), usd("1477"))).toEqual(usd("1477")));
+  it("never goes above the wallet limit", () => expect(effectiveCap(usd("1000"), usd("1477"))).toEqual(usd("1000")));
+  it("ignores an app limit in another currency", () => expect(effectiveCap(usd("5000"), { value: "100", assetCode: "NGN", assetScale: 2 })).toEqual(usd("5000")));
+  it("null when there is no wallet limit", () => expect(effectiveCap(null, usd("100"))).toBeNull());
 });

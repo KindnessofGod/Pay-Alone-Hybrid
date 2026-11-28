@@ -16,6 +16,7 @@ import { approvePayment, type ChallengeStore } from "../security/approve";
 import { checkPin, setPin, type PinStore } from "../security/pin";
 import { audit, type AuditFields } from "./audit";
 import { saveCounter } from "./passkeystore";
+import { checkAppLimit } from "./applimit";
 import { claimForPayment, markPaid, payableRequest, releaseClaim, type SellerDeps } from "./seller";
 
 export interface Contact {
@@ -103,7 +104,7 @@ async function startInner(
   body: { payeeId?: unknown; amountMinor?: unknown; shopRequestId?: unknown },
 ): Promise<
   | { ok: true; requestId: string; challenge: string; readBack: string; debit: Amount; payeeName: string; simulated: boolean; hasPasskey: boolean; ref?: string }
-  | { ok: false; reason: "no_pin_set" | "wallet_not_connected" | "unknown_payee" | "bad_amount" | "over_limit" | "quote_failed" | "request_gone" | "request_expired" | "request_closed" }
+  | { ok: false; reason: "no_pin_set" | "wallet_not_connected" | "unknown_payee" | "bad_amount" | "over_limit" | "over_app_limit" | "quote_failed" | "request_gone" | "request_expired" | "request_closed" }
 > {
   if (!(await pinStoreOf(d.store).get(userId))) return { ok: false, reason: "no_pin_set" };
   if (d.walletReady && !(await d.walletReady(userId))) return { ok: false, reason: "wallet_not_connected" };
@@ -131,6 +132,9 @@ async function startInner(
     if (e instanceof OpError) return { ok: false, reason: "quote_failed" };
     throw e;
   }
+  // The person's own weekly limit inside this app (applimit.ts): compared with the QUOTE's amount, fees included.
+  const within = await checkAppLimit(d, userId, quote.debit);
+  if (!within.ok) return within;
   const pending: Pending = { userId, requestId: `req_${randomToken(12)}`, payee, quote, createdAt: d.now?.() ?? Date.now(), ...(shop ? { shopRequestId: shop.id, ref: shop.ref } : {}) };
   await d.store.put("pending", pendingKey(userId, pending.requestId), pending);
   return {
@@ -162,6 +166,10 @@ async function finishInner(
     await cancelInner(d, userId, { requestId: body.requestId });
     return { ok: false, reason: "not_found" };
   }
+
+  // Checked again now: another payment may have been approved since this one was quoted.
+  const within = await checkAppLimit(d, userId, pending.quote.debit);
+  if (!within.ok) return within;
 
   const a = await approvePayment({
     userId,

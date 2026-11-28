@@ -12,7 +12,7 @@ import { speechMode, type SpeechStatus } from "@/lib/hybrid/speechpolicy";
 import { chatEngines, firebaseEngines, lastCall, prepareOnDevice, warmUpOnDevice } from "@/lib/firebase/engines";
 import { isEmbedMuted } from "@/lib/embed";
 import { DEMO_CONTACTS, CONTACT_PRONUNCIATION } from "@/lib/demo/contacts";
-import { speaker } from "@/lib/hybrid/ttsBrowser";
+import { setVoiceLang, setVoiceSpeed, speaker } from "@/lib/hybrid/ttsBrowser";
 import type { TtsStatus } from "@/lib/hybrid/tts";
 import { chatReply, type ChatTurn } from "@/lib/hybrid/chat";
 import { afterPayment, chatOnly, initialDialog, next as dialogNext, silence, type DialogState } from "@/lib/hybrid/dialog";
@@ -20,7 +20,12 @@ import { spokenSecret } from "@/lib/hybrid/tripwire";
 import Approve from "./Approve";
 import { Bubble, Chip, LanguagePicker, ListeningBubble, PinStopped, PrivacyCard, RequestCard, SPEECH_CONSENT_TEXT, SpeechConsent, StartLayer } from "./ui";
 import { ActivityCard, BoardTop, PeopleCard, Rail, SafetyTiles, Sheet, SpentCard, TabBar, VoicePanel, WalletStack, type Tab } from "./dash";
-import { leftSentence, leftThisWeek, weekBars, type WalletView } from "@/lib/ui/summary";
+import { effectiveCap, leftSentence, leftThisWeek, weekBars, type WalletView } from "@/lib/ui/summary";
+import { receiptSentence } from "@/lib/ui/history";
+import { COMMAND_HELP, commandRefusal, languageLine, parseInstantCommand, speedLine, validateCommand } from "@/lib/hybrid/commands";
+import type { CommandOk } from "@/lib/hybrid/live";
+import type { Amount } from "@/lib/money";
+import LimitApprove from "./LimitApprove";
 import { aiPill } from "@/lib/ui/status";
 import type { OrbMode } from "./GlassOrb";
 import Setup from "./Setup";
@@ -29,6 +34,7 @@ import { openingTurn, speakableForLive, startKey, APP_OPENED_AGAIN } from "@/lib
 import History, { useHistory } from "./History";
 import { takeResume, type Resume } from "@/lib/ui/resume";
 import { liveEnabled } from "@/lib/hybrid/live";
+import type { SpeakExactResult } from "@/lib/hybrid/live";
 import { useLive } from "./useLive";
 import { runDeviceCheck, type DeviceCheckResult } from "@/lib/hybrid/nanocheck";
 import { initialHandoff, stepHandoff, type HandoffEvent } from "@/lib/hybrid/handoff";
@@ -58,6 +64,9 @@ export default function Home() {
   const [sheet, setSheet] = useState<null | "settings" | "history">(null);
   const [wallet, setWallet] = useState<WalletView | null>(null); // the wallet grant: weekly limit and its week, from the server
   const [hasPasskey, setHasPasskey] = useState<boolean | null>(null);
+  const [appLimit, setAppLimit] = useState<Amount | null>(null); // this app's own weekly limit (server), never above the wallet's
+  const [statusCap, setStatusCap] = useState<Amount | null>(null); // the ceiling the server knows (wallet grant, or the voice limit when simulated)
+  const [limitReq, setLimitReq] = useState<{ nairaKobo: string; key: number } | null>(null); // the limit-approval card is open
   const [walletConnected, setWalletConnected] = useState(false);
   type Turn = { who: "you" | "app"; text: string; ai?: "on_device" | "cloud"; sent?: string };
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -143,20 +152,31 @@ export default function Home() {
     });
   }, [addTurn]);
 
-  // One natural voice: while Live is running, OUR sentences are read by Live's voice (live.speakExact checks word for
-  // word that it said exactly our template). If it said anything else, or there is no Live session, our own voice speaks.
-  const liveRef = useRef<{ active: boolean; stop: () => Promise<void>; speakExact: (t: string) => Promise<"spoken" | "mismatch" | "failed"> } | null>(null);
-  const speak = useCallback(async (t: string) => {
+  // One natural voice. While a Live session is open EVERY spoken line (read-backs, errors, setup, shop prompts,
+  // receipts) goes through Live, queued so lines never talk over each other. Live reads our template; plain code
+  // checks it said the money facts right (exact.ts). Our own browser voice speaks only when Live is not connected,
+  // or when Live said a wrong amount or name, or did not start within 3 s. Each of those is logged as voice_fallback.
+  const liveRef = useRef<{ active: boolean; stop: () => Promise<void>; speakExact: (t: string, names?: string[]) => Promise<SpeakExactResult> } | null>(null);
+  const liveOnRef = useRef(true);
+  const connecting = useRef<Promise<boolean> | null>(null); // Live is connecting: lines wait for it (briefly) instead of using the browser voice
+  const speak = useCallback(async (t: string, o?: { names?: string[] }) => {
     if (isEmbedMuted()) return;
     const t0 = performance.now();
+    if (!liveRef.current?.active && connecting.current) {
+      await Promise.race([connecting.current, new Promise((r) => setTimeout(r, 5_000))]).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 0)); // let the page see that Live is active now
+    }
     const L = liveRef.current;
-    if (L?.active && speakableForLive(t)) {
-      const r = await L.speakExact(t).catch(() => "failed" as const);
-      if (r === "spoken") {
-        reportEvent({ event: "speak", engine: "live", ms: Math.round(performance.now() - t0), ok: true });
-        return;
-      }
-      // "mismatch" was already counted (template_mismatch). Either way: our own voice says the template now.
+    if (speakableForLive(t)) {
+      if (L?.active) {
+        const r = await L.speakExact(t, o?.names).catch(() => "failed" as const);
+        if (r === "spoken") {
+          reportEvent({ event: "speak", engine: "live", ms: Math.round(performance.now() - t0), ok: true });
+          return;
+        }
+        if (r === "failed") reportEvent({ event: "voice_fallback", reason: "not_connected" });
+        // "mismatch" and "no_start" were reported by the session itself (voice_fallback with the reason)
+      } else if (liveOnRef.current) reportEvent({ event: "voice_fallback", reason: "not_connected" });
     }
     const engine = !t ? "none" : speaker.status() === "ready" ? "kokoro" : "browser";
     try {
@@ -170,6 +190,7 @@ export default function Home() {
 
   // Gemini Live is the default conversation engine. ?live=0 turns it off for this tab session; the older Web Speech path then runs.
   const [liveOn, setLiveOn] = useState(true);
+  liveOnRef.current = liveOn;
   const [debugOn, setDebugOn] = useState(false); // ?debug=1: show the Debug panel (in memory only)
   useEffect(() => {
     setDebugOn(new URLSearchParams(window.location.search).get("debug") === "1");
@@ -184,6 +205,9 @@ export default function Home() {
       const l = readLang(window.localStorage);
       setLangState(l);
       langRef.current = l;
+      setVoiceLang(l);
+      const sp = window.localStorage.getItem("payalone_speed");
+      if (sp === "slow" || sp === "fast") setVoiceSpeed(sp);
     } catch {
       /* English */
     }
@@ -197,6 +221,8 @@ export default function Home() {
   const dispatchHand = useRef<(e: HandoffEvent) => void>(() => undefined);
   const liveSettings = useRef<{ policy: Policy; limitMinor: string; nano: string }>({ policy, limitMinor, nano });
   liveSettings.current = { policy, limitMinor, nano };
+  const capRef = useRef<Amount | null>(null); // the weekly ceiling an app limit must stay under
+  const cmdRef = useRef<(c: CommandOk) => Promise<{ ok: boolean; card?: boolean }>>(async () => ({ ok: false }));
   const live = useLive({
     contacts: CONTACTS,
     pronunciation: CONTACT_PRONUNCIATION,
@@ -210,6 +236,8 @@ export default function Home() {
       });
     },
     limitMinor: () => liveSettings.current.limitMinor,
+    walletCap: () => capRef.current,
+    onCommand: (c) => cmdRef.current(c),
     // Gemini Nano on THIS device reads the same words again, before the card. ONLY_ON_DEVICE: the cloud is never used here.
     deviceCheck: async (said, lp) => {
       const c = liveSettings.current;
@@ -339,6 +367,21 @@ export default function Home() {
       setApproving(null);
       const c = now ?? { policy, limitMinor, nano };
       const my = ++seq.current;
+      // The same app commands as Live, from typed words or on-device speech: plain rules, checked by the same code.
+      const ic = spokenSecret(said).tripped ? null : parseInstantCommand(said);
+      if (ic) {
+        addTurn("you", said);
+        const v = validateCommand(ic, said, { walletCap: capRef.current });
+        if (!v.ok) {
+          const t = commandRefusal(v.reason);
+          reportEvent({ event: "app_command", command: ic.command, result: "refused" });
+          addTurn("app", t);
+          await speak(t).catch(() => undefined);
+          return false;
+        }
+        await cmdRef.current(v);
+        return false;
+      }
       setWorking("Working on it…");
       let r: Understood;
       const tU = performance.now();
@@ -550,7 +593,7 @@ export default function Home() {
     async (rq: ShopReq) => {
       const amt = { value: rq.amountMinor, assetCode: rq.assetCode, assetScale: rq.assetScale };
       const L = langRef.current;
-      await speak(L === "en" ? requestPrompt(rq.shopName, amt, rq.ref) : stringsFor(L).requestPrompt({ shop: rq.shopName, amount: amountSpoken(rq.amountMinor, L), ref: rq.ref })).catch(() => undefined);
+      await speak(L === "en" ? requestPrompt(rq.shopName, amt, rq.ref) : stringsFor(L).requestPrompt({ shop: rq.shopName, amount: amountSpoken(rq.amountMinor, L), ref: rq.ref }), { names: [rq.shopName] }).catch(() => undefined);
       if (!readyRef.current || !micRef.current || busy.current || approvingRef.current || incomingRef.current?.id !== rq.id) return;
       busy.current = true;
       setListening(true);
@@ -653,7 +696,10 @@ export default function Home() {
     } catch {
       ls = undefined;
     }
-    const ok = await live.start(langRef.current, ls ? openingTurn(ls) : APP_OPENED_AGAIN);
+    const p = live.start(langRef.current, ls ? openingTurn(ls) : APP_OPENED_AGAIN);
+    connecting.current = p;
+    const ok = await p;
+    if (connecting.current === p) connecting.current = null;
     if (ok) dispatchHand.current({ type: "live_started" });
     return ok;
   }, [live]);
@@ -728,7 +774,7 @@ export default function Home() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
-      if (e.code !== "Space" || !begun || approving || setupOn || tag === "INPUT" || tag === "SELECT" || tag === "BUTTON" || tag === "TEXTAREA") return;
+      if (e.code !== "Space" || !begun || approving || limitReq || setupOn || tag === "INPUT" || tag === "SELECT" || tag === "BUTTON" || tag === "TEXTAREA") return;
       e.preventDefault();
       if (live.active) return live.togglePause();
       if (!ready) return;
@@ -736,7 +782,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [begun, ready, talk, approving, setupOn, live, liveUsable, toggleLive]);
+  }, [begun, ready, talk, approving, limitReq, setupOn, live, liveUsable, toggleLive]);
 
   // Closed microphone for Live while the first-run card is open (a PIN is being typed), open again after.
   useEffect(() => {
@@ -750,6 +796,7 @@ export default function Home() {
     async (c: LangCode) => {
       setLangState(c);
       langRef.current = c;
+      setVoiceLang(c); // the browser voice follows the language too
       try {
         writeLang(window.localStorage, c);
       } catch {
@@ -855,6 +902,19 @@ export default function Home() {
                 });
               }}
             />
+  ) : null;
+  const limitEl = limitReq && !approving ? (
+    <LimitApprove
+      key={limitReq.key}
+      nairaKobo={limitReq.nairaKobo}
+      speak={speak}
+      onClose={(outcome) => {
+        stopListening();
+        live.resume(); // mic and voice come back after the card
+        setLimitReq(null);
+        if (outcome === "saved") void refreshAccount();
+      }}
+    />
   ) : null;
   const setupEl = setupOn && !approving ? (
     <Setup
@@ -1030,10 +1090,15 @@ export default function Home() {
   const refreshAccount = useCallback(async () => {
     if (!firebaseConfigured()) return;
     try {
-      const [w, st] = await Promise.all([
+      const [w, st, lim] = await Promise.all([
         api<{ connected: boolean; cap: WalletView["cap"]; interval?: string }>("/api/wallet/status", {}),
         api<{ hasPasskey: boolean }>("/api/setup/status", {}),
+        api<{ appLimit: Amount | null; walletCap: Amount | null }>("/api/limit/status", {}),
       ]);
+      if (lim.ok) {
+        setAppLimit(lim.appLimit ?? null);
+        setStatusCap(lim.walletCap ?? null);
+      }
       if (w.ok) setWallet({ connected: Boolean(w.connected), cap: w.cap ?? null, interval: w.interval });
       if (st.ok) setHasPasskey(Boolean(st.hasPasskey));
     } catch {
@@ -1048,12 +1113,87 @@ export default function Home() {
 
   const connected = walletConnected || Boolean(wallet?.connected);
   const nowMs = Date.now();
-  const left = leftThisWeek(wallet ? { ...wallet, connected } : connected ? { connected, cap: null } : null, receipts, nowMs);
+  const effCap = effectiveCap(wallet?.cap ?? null, appLimit); // the lower of the wallet's limit and this app's own
+  capRef.current = wallet?.cap ?? statusCap;
+  const left = leftThisWeek(wallet ? { ...wallet, cap: effCap, connected } : connected ? { connected, cap: null } : null, receipts, nowMs);
   const capAsset = wallet?.cap ?? (receipts && receipts[0] ? { value: "0", assetCode: receipts[0].debit.assetCode, assetScale: receipts[0].debit.assetScale } : null);
   const week = weekBars(receipts ?? [], nowMs, capAsset?.assetCode ?? "USD", capAsset?.assetScale ?? 2);
   const limitPct = left.kind === "left" && BigInt(left.limit.value) > BigInt(0) ? Number((BigInt(left.spent.value) * BigInt(100)) / BigInt(left.limit.value)) : null;
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   const sayLeft = () => void speak(leftSentence(left)).catch(() => undefined);
+
+  // App commands (Live's app_command tool, or typed words): run by plain code once validated (commands.ts).
+  const speedNoted = useRef(false);
+  cmdRef.current = async (c) => {
+    const say2 = async (t: string, names?: string[]) => {
+      addTurn("app", t);
+      await speak(t, names ? { names } : undefined).catch(() => undefined);
+    };
+    let result: "done" | "shown" | "refused" = "done";
+    let card = false;
+    try {
+      switch (c.command) {
+        case "what_is_left":
+          await say2(leftSentence(left));
+          break;
+        case "read_last_receipt": {
+          const last = receipts?.[0];
+          await say2(last ? receiptSentence(last) : receipts === null ? "I am still loading your receipts. Please try again in a moment." : "You have no payments yet.", last ? [last.payeeName] : undefined);
+          break;
+        }
+        case "say_pay_code":
+          await say2(code ? payCodeSpeech(code) : "Your pay code is not ready yet. Please try again in a moment.");
+          break;
+        case "help":
+          await say2(COMMAND_HELP);
+          break;
+        case "open_history":
+          setSheet("history");
+          await say2("Here are your payments.");
+          break;
+        case "open_settings":
+          setSheet("settings");
+          await say2("Here are your settings.");
+          break;
+        case "set_speed": {
+          setVoiceSpeed(c.speed);
+          try {
+            window.localStorage.setItem("payalone_speed", c.speed);
+          } catch {
+            /* the speed then lasts for this visit only */
+          }
+          const first = !speedNoted.current;
+          speedNoted.current = true;
+          await say2(speedLine(c.speed, first));
+          break;
+        }
+        case "set_language":
+          await changeLang(c.lang);
+          if (live.active) await live.afterGreeting();
+          await say2(languageLine(c.lang));
+          break;
+        case "set_app_limit":
+          if (!firebaseConfigured()) {
+            result = "refused";
+            await say2("Setting a limit needs the Pay Alone server, which is not set up here. Nothing was changed.");
+          } else if (approvingRef.current) {
+            result = "refused";
+            await say2("Please finish or cancel this payment first. Nothing was changed.");
+          } else {
+            stopListening();
+            seq.current++;
+            setLimitReq({ nairaKobo: c.nairaKobo, key: Date.now() });
+            result = "shown";
+            card = true; // the card speaks the read-back itself, from the server's numbers
+          }
+          break;
+      }
+    } catch {
+      result = "refused";
+    }
+    reportEvent({ event: "app_command", command: c.command, result });
+    return { ok: result !== "refused", card };
+  };
 
   const orbMode: OrbMode = live.active ? (live.paused ? "idle" : "listening") : listening ? "listening" : begun && liveUsable && !live.failed && !ready ? "connecting" : "idle";
   const statusLabel = working ? "Thinking" : orbMode === "listening" ? "Listening" : live.active && live.paused ? "Paused" : orbMode === "connecting" ? "Connecting" : "Ready";
@@ -1100,7 +1240,7 @@ export default function Home() {
             <PeopleCard contacts={CONTACTS} onSend={onMic} />
             <ActivityCard receipts={receipts} onAll={() => setSheet("history")} />
           </section>
-          <SafetyTiles fingerprint={hasPasskey} limit={wallet?.cap ?? null} payCode={code} onSayCode={() => code && void speak(payCodeSpeech(code)).catch(() => undefined)} />
+          <SafetyTiles fingerprint={hasPasskey} limit={wallet?.cap ?? null} appLimit={appLimit} payCode={code} onSayCode={() => code && void speak(payCodeSpeech(code)).catch(() => undefined)} />
         </main>
         <VoicePanel
           mode={orbMode}
@@ -1123,6 +1263,7 @@ export default function Home() {
         <TabBar tab={barTab} onTab={onTab} />
         {requestEl && <Sheet label="Payment request from a shop" bare>{requestEl}</Sheet>}
         {setupEl && <Sheet label="First-time setup" bare>{setupEl}</Sheet>}
+        {limitEl && <Sheet label="Change your weekly limit" bare>{limitEl}</Sheet>}
         {approveEl && <Sheet label="Approve payment" bare>{approveEl}</Sheet>}
         {sheet === "history" && (
           <Sheet label="Your payments" title="Your payments" onClose={() => setSheet(null)}>

@@ -39,7 +39,9 @@ const FIELDS: Record<string, Check> = {
   index: int(20),
   kind: oneOf("proposal", "intent", "unclear", "rejected", "secret_spoken"),
   cloud_raced: (v) => typeof v === "boolean",
-  engine: oneOf("kokoro", "browser", "none"),
+  engine: oneOf("kokoro", "browser", "live", "none"),
+  command: oneOf("what_is_left", "read_last_receipt", "say_pay_code", "set_language", "set_speed", "set_app_limit", "help", "open_history", "open_settings"),
+  result: oneOf("done", "shown", "refused", "unknown"),
   ok: (v) => typeof v === "boolean",
   method_offered: oneOf("passkey", "pin"),
   action: oneOf("fingerprint", "pin", "cancel", "wallet_connect", "continue"),
@@ -58,7 +60,7 @@ const STORED_ONLY: Record<string, Check> = {
 
 export type AuditFields = { outcome?: string; reason?: string; receiptId?: string; method?: "pin" | "passkey"; asset?: string; simulated?: boolean; source?: "on_device" | "cloud" | "rules" | "none"; guarded?: boolean; voice?: "natural" | "browser"; code?: string; ms?: number; requestId?: string; shopRequestId?: string; amountMinor?: string;
   sid?: string; t?: number; state?: string; speech?: string; mode?: string; chars?: number; choice?: string; index?: number; kind?: string; cloud_raced?: boolean; engine?: string; ok?: boolean;
-  method_offered?: string; action?: string; shown?: boolean; tab?: string; count?: number; where?: string; stage?: string; close_code?: number; who?: string;
+  method_offered?: string; action?: string; shown?: boolean; tab?: string; count?: number; where?: string; stage?: string; close_code?: number; who?: string; command?: string; result?: string;
 };
 
 export interface AuditRecord extends AuditFields {

@@ -81,6 +81,20 @@ export function nairaOf(a: Amount): string | null {
   return group(naira.toString());
 }
 
+/**
+ * A naira amount (integer kobo) in the wallet's own currency, integer maths, rounded DOWN (a cap must never come out higher
+ * than the person said). USD uses the CBN rate above; a naira wallet keeps kobo as they are. Null for other assets,
+ * for anything that is not plain digits, and for an amount that rounds to nothing.
+ */
+export function nairaKoboToWalletMinor(kobo: string, asset: { assetCode: string; assetScale: number }): string | null {
+  if (!DIGITS.test(kobo) || BigInt(kobo) <= BigInt(0)) return null;
+  let minor: bigint;
+  if (asset.assetCode === "NGN") minor = (BigInt(kobo) * BigInt(10) ** BigInt(asset.assetScale)) / BigInt(100);
+  else if (asset.assetCode === "USD") minor = (BigInt(kobo) * BigInt(10) ** BigInt(asset.assetScale)) / NGN_PER_USD_KOBO;
+  else return null;
+  return minor > BigInt(0) ? minor.toString() : null;
+}
+
 /** For speech: "2,050 naira" or "12 dollars and 50 cents, about 16,925 naira". Never drops a non-zero fraction. */
 /** Spoken amounts are short: naira only, once ("about 5,000 naira"). The screen shows dollars as well. */
 export function speakAmount(a: Amount): string {

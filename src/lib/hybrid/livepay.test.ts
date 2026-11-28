@@ -166,3 +166,21 @@ describe("liveInstruction and tool declaration", () => {
     expect(d.parameters.required).toEqual(["payee", "amount_naira", "request"]);
   });
 });
+
+describe("liveInstruction: app commands", () => {
+  const en = liveInstruction(CONTACTS, {});
+  it("names the app_command tool and every command, briefly", () => {
+    expect(en).toContain("app_command");
+    for (const c of ["what_is_left", "read_last_receipt", "say_pay_code", "set_language", "set_speed", "set_app_limit", "help", "open_history", "open_settings"]) expect(en).toContain(c);
+  });
+  it("tells the model the app speaks the answer and that a limit needs approval on the app", () => {
+    expect(en).toMatch(/say nothing more/i);
+    expect(en).toMatch(/approve it on the app/i);
+  });
+  it("still never lets the model move money", () => {
+    expect(en).toMatch(/never approve, confirm or send money/i);
+  });
+  it("stays short enough", () => {
+    expect(en.length).toBeLessThan(4500);
+  });
+});

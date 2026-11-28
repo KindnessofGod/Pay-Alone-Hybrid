@@ -122,6 +122,8 @@ describe("dialog: small talk, help, cancel", () => {
   it.each(["help", "what can you do"])("help: %s", (said) => {
     const o = next(initialDialog(), said === "help" ? intent("help") : unclear, ctx(said));
     expect(o.say).toContain("I can send money to people in your list");
+    expect(o.say).toContain("what is left"); // the app commands (commands.ts COMMAND_HELP)
+    expect(o.say).toContain("set my limit");
     expect(o.then).toBe("listen");
   });
   it.each(["cancel", "stop", "never mind", "No, don't send it"])("cancel mid-way: %s", (said) => {

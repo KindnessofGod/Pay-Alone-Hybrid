@@ -26,7 +26,7 @@ interface Props {
   /** Paying a shop's request: the server takes the payee and the amount from this request, not from the browser. */
   shopRequestId?: string;
   reference?: string;
-  speak(text: string): Promise<void>;
+  speak(text: string, o?: { names?: string[] }): Promise<void>;
   listen: (() => Promise<string>) | null; // null when the mic is off for privacy
   /** "paid" after a receipt; "stopped" after a cancel, a stop or Not now. */
   onClose(outcome: "paid" | "stopped"): void;
@@ -99,9 +99,10 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
   const spokenReceiptFor = (rc: Receipt, serverSpoken: string): string =>
     lang === "en" || rc.debit.assetCode !== "NGN" || rc.debit.assetScale !== 2 ? serverSpoken : S.receipt({ amount: amountSpoken(rc.debit.value, lang), name: rc.payeeName });
 
-  const tell = async (t: string) => {
+  // names: a name the read-out must contain (a shop's name is not in the saved contacts; exact.ts checks it was said)
+  const tell = async (t: string, names?: string[]) => {
     setMessage(t);
-    await speak(t);
+    await speak(t, names ? { names } : undefined);
   };
 
   async function begin() {
@@ -115,7 +116,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       reportEvent({ event: "approve_open", method_offered: fp ? "passkey" : "pin" });
       // The read-back is OUR template: English from the server quote, other languages built from the same quote.
       const readBack = isAmountView(r.debit) && typeof r.payeeName === "string" ? readBackFor(lang, r.readBack, r.debit, r.payeeName) : r.readBack;
-      await tell(readBack);
+      await tell(readBack, typeof r.payeeName === "string" ? [r.payeeName] : undefined);
       if (cancelled.current) return;
       if (fp) {
         // Say what to do and, at the same moment, ask the device: Windows Hello, Touch ID or the phone's unlock opens.
@@ -234,7 +235,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       setSpokenReceipt(said);
       onPaid?.();
       setPhase("done");
-      await tell(said);
+      await tell(said, [r.receipt.payeeName]);
       if (!hasPasskey && fingerprintAvailable() && !alreadyDeclined()) {
         setOffer(true);
         await speak(FINGERPRINT_OFFER);
@@ -294,7 +295,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       setSpokenReceipt(said);
       onPaid?.();
       setPhase("done");
-      return void tell(said);
+      return void tell(said, [r.receipt.payeeName]);
     }
     if (r.challenge) {
       req.current = { ...cur, challenge: r.challenge };

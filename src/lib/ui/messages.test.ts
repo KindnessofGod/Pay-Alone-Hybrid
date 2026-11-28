@@ -27,3 +27,10 @@ describe("shop request messages", () => {
     }
   });
 });
+
+describe("app limit messages", () => {
+  it("each refusal has its own plain sentence", () => {
+    for (const reason of ["over_app_limit", "over_wallet_limit", "unsupported_asset", "bad_amount"]) expect(approvalMessage({ ok: false, reason })).not.toMatch(/Something went wrong/);
+    expect(approvalMessage({ ok: false, reason: "over_app_limit" })).toContain("Nothing was sent");
+  });
+});
