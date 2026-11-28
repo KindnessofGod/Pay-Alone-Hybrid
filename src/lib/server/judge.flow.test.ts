@@ -155,9 +155,9 @@ describe("payment flow with the judge wallet", () => {
     expect(await store.list("judge_payments")).toHaveLength(0);
   });
 
-  it("refuses over $2 per payment at start, with a reason", async () => {
+  it("refuses over $20 per payment at start, with a reason", async () => {
     const store = await judgeStore();
-    const d = deps(store, 250, () => NOW);
+    const d = deps(store, 2001, () => NOW);
     await setUserPin(d, "u1", { pin: "4826" });
     expect(await startPayment(d, "u1", { payeeId: "c1", amountMinor: "100000" })).toMatchObject({ ok: false, reason: "judge_over_payment" });
     const audits = (await store.list<{ event: string; ok?: boolean; reason?: string }>("audit")).filter((a) => a.event === "judge_wallet_used");

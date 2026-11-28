@@ -14,10 +14,10 @@ import type { GrantInput, GrantRecord } from "./walletgrant";
 
 export const JUDGE_COLL = "config";
 export const JUDGE_ID = "judgeWallet";
-/** The owner asks the wallet for this weekly cap on the consent page: $10.00 on a USD wallet with 2 decimals. */
-export const JUDGE_CAP_MINOR = 1000;
+/** The owner asks the wallet for this weekly cap on the consent page: $1,000.00 on a USD wallet with 2 decimals. */
+export const JUDGE_CAP_MINOR = 100000;
 
-export const JUDGE_LIMITS = { maxPaymentCents: BigInt(200), perUserPerDay: 5, perHour: 30 } as const;
+export const JUDGE_LIMITS = { maxPaymentCents: BigInt(2000), perUserPerDay: 5, perHour: 30 } as const;
 
 export type JudgeReason = "judge_over_payment" | "judge_user_day" | "judge_hour" | "judge_week";
 export type WalletSource = "own" | "judge";

@@ -52,7 +52,7 @@ Pay Alone talks back and forth instead of taking one command. Say "hello", "pay 
 
 ## Judge quick test (real Open Payments test money, no setup)
 1. Open **usepayalone.tech** in Chrome, press Enter, say "Send 500 naira to Tunde", and approve with Windows Hello or set a PIN.
-2. It pays from a **shared judge test wallet** on the Open Payments test network (real protocol, test money only). The wallet card says "Judge test wallet · shared · test money". Limits: up to $2 per payment, 5 payments per person per day, 30 per hour overall, and a weekly cap set by the owner (about $10); the card shows what is left this week, counted on the server across everyone.
+2. It pays from a **shared judge test wallet** on the Open Payments test network (real protocol, test money only). The wallet card says "Judge test wallet · shared · test money". Limits: up to $20 per payment, 5 payments per person per day, 30 per hour overall, and a weekly cap set by the owner (about $1,000); the card shows what is left this week, counted on the server across everyone.
 3. Shop side: open an Incognito window at **usepayalone.tech/shop**.
 4. If you connect your own test wallet, it is used instead of the shared one. Approval (fingerprint or PIN) is always checked on the server.
 

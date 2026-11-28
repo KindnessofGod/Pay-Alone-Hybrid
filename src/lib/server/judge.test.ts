@@ -3,7 +3,7 @@ import { open } from "../secret";
 import type { Amount } from "../money";
 import { MemoryStore } from "../store/memory";
 import { saveGrant } from "./walletgrant";
-import { JUDGE_LIMITS, judgeCheck, judgeRecord, judgeStatus, saveJudgeGrant, setupKeyOk, walletSource, loadJudgeGrant } from "./judge";
+import { JUDGE_CAP_MINOR, JUDGE_LIMITS, judgeCheck, judgeRecord, judgeStatus, saveJudgeGrant, setupKeyOk, walletSource, loadJudgeGrant } from "./judge";
 
 beforeAll(() => {
   process.env.APP_SECRET = "test-secret-test-secret-test-secret-1234";
@@ -61,10 +61,11 @@ describe("judge abuse limits", () => {
     await saveJudgeGrant(store, g, NOW);
     return store;
   };
-  it("refuses more than $2.00 per payment, allows exactly $2.00", async () => {
-    const store = await setup();
-    expect(await judgeCheck(store, "u1", usd(200), NOW)).toEqual({ ok: true });
-    expect(await judgeCheck(store, "u1", usd(201), NOW)).toEqual({ ok: false, reason: "judge_over_payment" });
+  it("refuses more than $20.00 per payment, allows exactly $20.00", async () => {
+    const store = new MemoryStore();
+    await saveJudgeGrant(store, { ...g, cap: usd(JUDGE_CAP_MINOR) }, NOW);
+    expect(await judgeCheck(store, "u1", usd(2000), NOW)).toEqual({ ok: true });
+    expect(await judgeCheck(store, "u1", usd(2001), NOW)).toEqual({ ok: false, reason: "judge_over_payment" });
     expect(await judgeCheck(store, "u1", { value: "300", assetCode: "EUR", assetScale: 2 }, NOW)).toMatchObject({ ok: false, reason: "judge_over_payment" });
   });
   it("allows 5 payments per user per day, then refuses that user only", async () => {
@@ -94,5 +95,12 @@ describe("judge abuse limits", () => {
     await judgeRecord(store, "c", usd(100), Date.parse("2026-11-20T10:00:00Z")); // last week: not counted
     expect(await judgeStatus(store, NOW + 10)).toEqual({ cap: usd(1000), interval: g.interval, spent: usd(200), resetsOn: "Friday" });
     expect(await judgeStatus(new MemoryStore(), NOW)).toBeNull();
+  });
+});
+
+describe("judge wallet size", () => {
+  it("asks the wallet for a $1,000 weekly limit and allows up to $20 per payment", () => {
+    expect(JUDGE_CAP_MINOR).toBe(100000);
+    expect(JUDGE_LIMITS.maxPaymentCents).toBe(BigInt(2000));
   });
 });

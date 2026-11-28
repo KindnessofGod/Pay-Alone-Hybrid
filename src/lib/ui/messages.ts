@@ -25,7 +25,7 @@ const FIXED: Record<string, string> = {
   request_gone: "That payment request is no longer there. Nothing was sent.",
   request_expired: "That payment request has run out of time. Nothing was sent. Ask the shop to send it again.",
   request_closed: "That payment request is already finished. Nothing was sent.",
-  judge_over_payment: "The judge wallet allows up to $2 per payment. Nothing was sent.",
+  judge_over_payment: "The judge wallet allows up to $20 per payment. Nothing was sent.",
   judge_user_day: "The judge wallet allows 5 payments a day for each person. Nothing was sent.",
   judge_hour: "The shared judge wallet is busy right now. Please try again in a little while. Nothing was sent.",
   signed_out: "You are signed out. Please reload the page. Nothing was sent.",

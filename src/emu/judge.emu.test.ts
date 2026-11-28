@@ -95,10 +95,10 @@ describe("paying from the judge wallet (emulator)", () => {
     expect(r.ok && r.receipt.source).toBeUndefined();
     expect(f.tokens).toEqual(["OWN-TOK"]);
   });
-  it("enforces $2 per payment, 5 per user per day, and the weekly limit", async () => {
+  it("enforces $20 per payment, 5 per user per day, and the weekly limit", async () => {
     await saveJudgeGrant(store, J, Date.now());
     const u = uid();
-    const big = mk(u, 201);
+    const big = mk(u, 2001);
     await setUserPin(big.d, u, { pin: "4826" });
     expect(await startPayment(big.d, u, { payeeId: "c1", amountMinor: "100000" })).toMatchObject({ ok: false, reason: "judge_over_payment" });
     const { d } = mk(u, 10);
