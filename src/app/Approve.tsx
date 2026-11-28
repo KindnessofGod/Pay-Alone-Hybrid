@@ -106,7 +106,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
   };
 
   async function begin() {
-    const r = await call<{ requestId: string; challenge: string; readBack: string; hasPasskey?: boolean; debit?: unknown; payeeName?: unknown }>("/api/pay/start", shopRequestId ? { shopRequestId } : { payeeId, amountMinor });
+    const r = await call<{ requestId: string; challenge: string; readBack: string; hasPasskey?: boolean; debit?: unknown; payeeName?: unknown; resetsOn?: string }>("/api/pay/start", shopRequestId ? { shopRequestId } : { payeeId, amountMinor });
     if (r.ok) {
       req.current = { requestId: r.requestId, challenge: r.challenge };
       if (isAmountView(r.debit) && typeof r.payeeName === "string") setQuote({ debit: r.debit, payeeName: r.payeeName, readBack: r.readBack });
@@ -136,7 +136,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     } else {
       paymentEnd("failed");
       setPhase("stopped");
-      await tell(approvalMessage({ ok: false, reason: r.reason ?? "unknown" }));
+      await tell(approvalMessage({ ok: false, reason: r.reason ?? "unknown", resetsOn: r.resetsOn }));
     }
   }
 

@@ -18,6 +18,7 @@ import { approvePayment } from "../security/approve";
 import type { Store } from "../store";
 import { audit, type AuditFields } from "./audit";
 import { saveCounter } from "./passkeystore";
+import { JUDGE_COLL, JUDGE_ID } from "./judge";
 import type { Receipt } from "./payflow";
 
 interface LimitDoc {
@@ -47,6 +48,9 @@ export async function getAppLimit(store: Store, userId: string): Promise<Amount 
 async function walletCapOf(d: PayDeps, userId: string): Promise<Amount | null> {
   const g = await d.store.get<{ cap?: Amount }>("grants", userId);
   if (g?.cap) return g.cap;
+  // Real rail, no wallet of their own: the shared judge wallet pays, so its limit is the ceiling.
+  const j = g || !d.walletReady ? null : await d.store.get<{ cap?: Amount }>(JUDGE_COLL, JUDGE_ID);
+  if (j?.cap) return j.cap;
   if (d.walletReady) return null; // the real rail without a grant: no wallet yet
   return { value: String(d.limitMinor), assetCode: "NGN", assetScale: 2 };
 }

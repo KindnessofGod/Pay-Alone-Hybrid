@@ -17,6 +17,7 @@ import { checkPin, setPin, type PinStore } from "../security/pin";
 import { audit, type AuditFields } from "./audit";
 import { saveCounter } from "./passkeystore";
 import { checkAppLimit } from "./applimit";
+import { auditJudge, judgeCheck, judgeRecord, type JudgeReason, type WalletSource } from "./judge";
 import { claimForPayment, markPaid, payableRequest, releaseClaim, type SellerDeps } from "./seller";
 
 export interface Contact {
@@ -39,6 +40,8 @@ export interface PayDeps {
   pay(userId: string, quoteId: string): Promise<{ paymentId: string; simulated: boolean }>;
   /** Real rail only: has this person connected a wallet and set a weekly limit? Absent for the simulated rail. */
   walletReady?(userId: string): Promise<boolean>;
+  /** Real rail only: whose wallet pays this person: their own grant or the shared judge wallet (judge.ts). */
+  walletSource?(userId: string): Promise<WalletSource | null>;
   passkeys?(userId: string): Promise<StoredPasskey[]>;
   now?(): number;
 }
@@ -64,6 +67,8 @@ export interface Receipt {
   debit: Amount;
   method: "pin" | "passkey";
   simulated: boolean;
+  /** "judge_wallet" when paid from the shared judge test wallet. Nothing personal. */
+  source?: "judge_wallet";
   createdAt: string;
   /** Only for a payment to a shop's request: the 2-digit reference both sides saw, and the request id. */
   ref?: string;
@@ -98,13 +103,24 @@ async function newChallenge(d: PayDeps, p: Pending): Promise<string> {
   return c.challenge;
 }
 
+/** Judge-wallet limits (judge.ts). Only applies when this person pays from the shared judge wallet. */
+async function judgeGate(d: PayDeps, userId: string, debit: Amount): Promise<{ ok: true; judge: boolean } | { ok: false; reason: JudgeReason; resetsOn?: string }> {
+  if ((await d.walletSource?.(userId)) !== "judge") return { ok: true, judge: false };
+  const c = await judgeCheck(d.store, userId, debit, d.now?.() ?? Date.now());
+  if (!c.ok) {
+    await auditJudge(d.store, userId, false, c.reason);
+    return c;
+  }
+  return { ok: true, judge: true };
+}
+
 async function startInner(
   d: PayDeps,
   userId: string,
   body: { payeeId?: unknown; amountMinor?: unknown; shopRequestId?: unknown },
 ): Promise<
   | { ok: true; requestId: string; challenge: string; readBack: string; debit: Amount; payeeName: string; simulated: boolean; hasPasskey: boolean; ref?: string }
-  | { ok: false; reason: "no_pin_set" | "wallet_not_connected" | "unknown_payee" | "bad_amount" | "over_limit" | "over_app_limit" | "quote_failed" | "request_gone" | "request_expired" | "request_closed" }
+  | { ok: false; reason: "no_pin_set" | "wallet_not_connected" | "unknown_payee" | "bad_amount" | "over_limit" | "over_app_limit" | "quote_failed" | "request_gone" | "request_expired" | "request_closed" | JudgeReason; resetsOn?: string }
 > {
   if (!(await pinStoreOf(d.store).get(userId))) return { ok: false, reason: "no_pin_set" };
   if (d.walletReady && !(await d.walletReady(userId))) return { ok: false, reason: "wallet_not_connected" };
@@ -135,6 +151,8 @@ async function startInner(
   // The person's own weekly limit inside this app (applimit.ts): compared with the QUOTE's amount, fees included.
   const within = await checkAppLimit(d, userId, quote.debit);
   if (!within.ok) return within;
+  const jg = await judgeGate(d, userId, quote.debit);
+  if (!jg.ok) return jg;
   const pending: Pending = { userId, requestId: `req_${randomToken(12)}`, payee, quote, createdAt: d.now?.() ?? Date.now(), ...(shop ? { shopRequestId: shop.id, ref: shop.ref } : {}) };
   await d.store.put("pending", pendingKey(userId, pending.requestId), pending);
   return {
@@ -156,7 +174,7 @@ async function finishInner(
   body: { requestId?: unknown; proof?: unknown },
 ): Promise<
   | { ok: true; receipt: Receipt; spoken: string }
-  | { ok: false; reason: string; triesLeft?: number; challenge?: string }
+  | { ok: false; reason: string; triesLeft?: number; challenge?: string; resetsOn?: string }
 > {
   if (typeof body.requestId !== "string") return { ok: false, reason: "not_found" };
   const key = pendingKey(userId, body.requestId);
@@ -170,6 +188,9 @@ async function finishInner(
   // Checked again now: another payment may have been approved since this one was quoted.
   const within = await checkAppLimit(d, userId, pending.quote.debit);
   if (!within.ok) return within;
+  // Judge wallet: the limits are checked again here, before the approval is used up, because several payments can be started at once.
+  const jg = await judgeGate(d, userId, pending.quote.debit);
+  if (!jg.ok) return jg;
 
   const a = await approvePayment({
     userId,
@@ -218,9 +239,15 @@ async function finishInner(
     debit: mine.quote.debit,
     method: a.method,
     simulated: paid.simulated || mine.quote.simulated,
+    ...(jg.judge ? { source: "judge_wallet" as const } : {}),
     createdAt: new Date(d.now?.() ?? Date.now()).toISOString(),
     ...(mine.shopRequestId ? { ref: mine.ref, shopRequestId: mine.shopRequestId } : {}),
   };
+  if (jg.judge) {
+    // Money has moved: count it against the shared limits. A failure here must not hide the receipt.
+    await judgeRecord(d.store, userId, mine.quote.debit, d.now?.() ?? Date.now()).catch(() => undefined);
+    await auditJudge(d.store, userId, true);
+  }
   await d.store.put("receipts", receipt.id, receipt);
   // The person's own list, found by user id and time. Best effort: the money has moved, so a failure here must not hide the receipt.
   await d.store.put("receipts_by_user", `${userId}|${String(Date.parse(receipt.createdAt)).padStart(13, "0")}|${receipt.id}`, receipt).catch(() => undefined);

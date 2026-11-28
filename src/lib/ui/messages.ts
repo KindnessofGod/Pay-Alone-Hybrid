@@ -1,5 +1,5 @@
 // Fixed sentences for approval results. Success speaks the server's own template sentence.
-type Result = { ok: true; spoken: string } | { ok: false; reason: string; triesLeft?: number };
+type Result = { ok: true; spoken: string } | { ok: false; reason: string; triesLeft?: number; resetsOn?: string };
 
 const FIXED: Record<string, string> = {
   locked: "Too many wrong tries. Payments are locked for 15 minutes. Nothing was sent.",
@@ -25,11 +25,15 @@ const FIXED: Record<string, string> = {
   request_gone: "That payment request is no longer there. Nothing was sent.",
   request_expired: "That payment request has run out of time. Nothing was sent. Ask the shop to send it again.",
   request_closed: "That payment request is already finished. Nothing was sent.",
+  judge_over_payment: "The judge wallet allows up to $2 per payment. Nothing was sent.",
+  judge_user_day: "The judge wallet allows 5 payments a day for each person. Nothing was sent.",
+  judge_hour: "The shared judge wallet is busy right now. Please try again in a little while. Nothing was sent.",
   signed_out: "You are signed out. Please reload the page. Nothing was sent.",
 };
 
 export function approvalMessage(r: Result): string {
   if (r.ok) return r.spoken;
   if (r.reason === "wrong") return `That PIN is not right. You have ${r.triesLeft} tries left. Type it again, or say no to cancel.`;
+  if (r.reason === "judge_week") return `The shared judge wallet has used its weekly limit.${r.resetsOn ? ` It resets on ${r.resetsOn}.` : ""} Nothing was sent.`;
   return FIXED[r.reason] ?? "Something went wrong. Nothing was sent.";
 }

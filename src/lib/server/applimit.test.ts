@@ -216,3 +216,11 @@ describe("app limit: the server enforces it on pay/start", () => {
     expect((await startPayment(d, "u1", { payeeId: "c2", amountMinor: "5000000" })).ok).toBe(true); // a simulated NGN quote
   });
 });
+
+describe("app limit: on the shared judge wallet", () => {
+  it("a person with no wallet of their own uses the judge wallet's limit as the ceiling", async () => {
+    const d = deps({ walletReady: async () => true });
+    await d.store.put("config", "judgeWallet", { cap: { value: "1000", assetCode: "USD", assetScale: 2 }, interval: "R/2026-11-23T00:00:00Z/P1W" });
+    expect(await appLimitStatus(d, "u1")).toEqual({ ok: true, appLimit: null, walletCap: { value: "1000", assetCode: "USD", assetScale: 2 } });
+  });
+});

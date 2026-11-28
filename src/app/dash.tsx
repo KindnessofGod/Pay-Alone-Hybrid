@@ -62,7 +62,7 @@ export function TabBar({ tab, onTab }: { tab: Tab; onTab?: (t: Tab) => void }) {
   );
 }
 
-export function BoardTop({ name, today, connected, onConnect, onSettings }: { name: string; today: string; connected: boolean; onConnect?: () => void; onSettings?: () => void }) {
+export function BoardTop({ name, today, connected, judge, onConnect, onSettings }: { judge?: boolean; name: string; today: string; connected: boolean; onConnect?: () => void; onSettings?: () => void }) {
   return (
     <header className="board-top">
       <div>
@@ -72,7 +72,7 @@ export function BoardTop({ name, today, connected, onConnect, onSettings }: { na
       </div>
       <div className="top-actions">
         {connected ? (
-          <span className="chip-soft" role="status"><span className="live-dot" aria-hidden="true" /> Test wallet connected</span>
+          <span className="chip-soft" role="status"><span className="live-dot" aria-hidden="true" /> {judge ? "Judge test wallet · shared" : "Test wallet connected"}</span>
         ) : onConnect ? (
           <button type="button" className="chip-soft chip-btn" onClick={onConnect}><span className="live-dot off" aria-hidden="true" /> Connect your test wallet</button>
         ) : (
@@ -84,7 +84,9 @@ export function BoardTop({ name, today, connected, onConnect, onSettings }: { na
   );
 }
 
-export function WalletStack({ name, payCode, left, connected, onConnect, onSayCode, onSayLeft, onTalk, talkLabel, talkBusy, note, children }: {
+export function WalletStack({ judge, resetsOn, name, payCode, left, connected, onConnect, onSayCode, onSayLeft, onTalk, talkLabel, talkBusy, note, children }: {
+  judge?: boolean;
+  resetsOn?: string;
   name: string;
   payCode: string | null;
   left: LeftView;
@@ -103,7 +105,7 @@ export function WalletStack({ name, payCode, left, connected, onConnect, onSayCo
     <div className="wallet-stack" aria-label="Your wallet">
       <div className="stack-top">
         <div className="stack-row">
-          <span>{name || "Your wallet"}</span>
+          <span>{judge ? "Judge test wallet · shared · test money" : name || "Your wallet"}</span>
           <span className="op-mark">Open Payments</span>
         </div>
         <div className="stack-row strong">
@@ -119,7 +121,7 @@ export function WalletStack({ name, payCode, left, connected, onConnect, onSayCo
           {left.kind === "left" ? (
             <>
               <Money a={left.left} size="xl" />
-              <span className="frame-label">Left to spend this week, of {bigAmount(left.limit)}</span>
+              <span className="frame-label">{judge ? `Left in the shared judge wallet this week, of ${bigAmount(left.limit)}${resetsOn ? `. Resets ${resetsOn}.` : "."}` : `Left to spend this week, of ${bigAmount(left.limit)}`}</span>
               <span className="frame-bar" role="img" aria-label={`${left.leftPct} percent of this week's limit is left`}>
                 <span style={{ width: `${left.leftPct}%` }} />
               </span>

@@ -50,7 +50,15 @@ Voice payments for people who cannot use a banking screen: blind and low-vision 
 ## Conversation
 Pay Alone talks back and forth instead of taking one command. Say "hello", "pay Tunde", and it asks "How much would you like to send to Tunde?"; "five thousand" fills the amount and opens approval. After the receipt it asks "Done. Is there anything else?"; "no" ends with "Okay. Goodbye." In voice mode the microphone reopens by itself after each reply (it stops after two silent turns, or three misunderstandings, and offers typing); if you typed, it does not open the mic. The conversation is a plain-code state machine (`src/lib/hybrid/dialog.ts`, tested). Every spoken line is a fixed template: the person's own words are never repeated, amounts are never spoken by the conversation (the read-back with the amount comes from the server quote), and the conversation only hands `payeeId` and `amountMinor` to the approval card. It never approves or pays; the PIN still decides. Balance and history are not built: it says so.
 
-## Judge quick test
+## Judge quick test (real Open Payments test money, no setup)
+1. Open **usepayalone.tech** in Chrome, press Enter, say "Send 500 naira to Tunde", and approve with Windows Hello or set a PIN.
+2. It pays from a **shared judge test wallet** on the Open Payments test network (real protocol, test money only). The wallet card says "Judge test wallet · shared · test money". Limits: up to $2 per payment, 5 payments per person per day, 30 per hour overall, and a weekly cap set by the owner (about $10); the card shows what is left this week, counted on the server across everyone.
+3. Shop side: open an Incognito window at **usepayalone.tech/shop**.
+4. If you connect your own test wallet, it is used instead of the shared one. Approval (fingerprint or PIN) is always checked on the server.
+
+Owner setup (once): set `JUDGE_SETUP_KEY` in Vercel, open `/judge-setup?key=<value>`, approve the weekly limit on the wallet's own page. The grant is stored sealed in Firestore (`config/judgeWallet`, never sent to browsers), and setup then locks until that document is deleted.
+
+## Safety walkthrough for judges
 1. Open the live URL in desktop Chrome, press **Start**, then press Space and say "send five thousand naira to Mama Ade". Or type it.
 2. The badge says whether Gemini Nano on your computer or Gemini online understood it, and shows exactly what the cloud received.
 3. Say "my PIN is one two three four": it is stopped and deleted before any AI sees it.
