@@ -334,3 +334,41 @@ describe("live_session failure detail", () => {
     expect(lines[0]).toContain("stage=session");
   });
 });
+
+describe("mic_health and audio_gap (voice diagnostics: enums, booleans and small integers only)", () => {
+  const good = { event: "mic_health", sent: 50, dropped: 0, paused: false, hold: "none", level: 37, ctx: "running", worklet: true, gaps: 2 };
+  it("accepts a full mic_health", () => {
+    expect(validateClientEvent(good)).toEqual({ event: "mic_health", fields: { outcome: "ok", sent: 50, dropped: 0, paused: false, hold: "none", level: 37, ctx: "running", worklet: true, gaps: 2 } });
+  });
+  it.each([
+    { hold: "everything" },
+    { ctx: "weird" },
+    { level: 101 },
+    { level: -1 },
+    { level: 1.5 },
+    { sent: "50" },
+    { dropped: -1 },
+    { paused: "no" },
+    { worklet: 1 },
+  ])("rejects %j", (bad) => expect(validateClientEvent({ ...good, ...bad })).toBeNull());
+  it("a bad optional gaps value is dropped, not stored", () => {
+    expect(validateClientEvent({ ...good, gaps: 1_000_000 })?.fields).not.toHaveProperty("gaps");
+  });
+  it("drops unknown extra fields such as text", () => {
+    const v = validateClientEvent({ ...good, text: "my pin is 4826", transcript: "x" });
+    expect(JSON.stringify(v)).not.toMatch(/4826|transcript/);
+  });
+  it("audio_gap carries a count", () => {
+    expect(validateClientEvent({ event: "audio_gap", count: 3 })).toEqual({ event: "audio_gap", fields: { outcome: "ok", count: 3 } });
+    expect(validateClientEvent({ event: "audio_gap", count: -1 })).toBeNull();
+    expect(validateClientEvent({ event: "audio_gap" })).toBeNull();
+  });
+  it("the stored record keeps the fields and prints them on the console line", async () => {
+    const store = new MemoryStore();
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await recordClientEvent(store, "u1", good);
+    expect(info.mock.calls[0][0]).toMatch(/audit mic_health ok .*hold=none.*level=37.*ctx=running.*worklet=true/);
+    const rows = await store.list<Record<string, unknown>>("audit");
+    expect(rows[0]).toMatchObject({ event: "mic_health", sent: 50, dropped: 0, paused: false, hold: "none", level: 37, ctx: "running", worklet: true, gaps: 2 });
+  });
+});

@@ -53,6 +53,8 @@ const STEP_EVENTS: Record<string, { fields?: Record<string, Check>; optional?: R
   app_command: { fields: { command: oneOf(...APP_COMMANDS), result: oneOf("done", "shown", "refused", "unknown") } }, // a voice or typed command ran: which one, never the value
   template_mismatch: {}, // Live said something other than our template and our own voice took over: a count, never the words
   live_turn: { fields: { who: oneOf("person", "assistant"), chars: int(100_000) } },
+  mic_health: { fields: { sent: int(100_000), dropped: int(100_000), paused: bool, hold: oneOf("user", "card", "exact", "none"), level: int(100), ctx: oneOf("running", "suspended", "closed"), worklet: bool }, optional: { gaps: int(100_000) } }, // Live microphone and player health: counts and fixed words, never audio
+  audio_gap: { fields: { count: int(1000) } }, // the model's voice ran dry this many times since the last report
   client_error: { outcome: "fail", fields: { where: word, code: word } },
 };
 
