@@ -152,3 +152,21 @@ describe("PIN-leak test: the PIN sent to /api/passkey/options (adding a fingerpr
     vi.unstubAllGlobals();
   });
 });
+
+describe("PIN-leak test: the saved conversation log never stores a spoken PIN", () => {
+  it.each(["my pin is one two three four", "my pin is 4826", "4826", "pin 4 8 2 6", "the code na 4826", "send 5000 to Tunde my pin is four eight two six", "123456"])("%s", async (said) => {
+    const { MemoryStore } = await import("../store/memory");
+    const { recordTurns } = await import("../server/convlog");
+    const store = new MemoryStore();
+    const info = vi.spyOn(console, "info");
+    const log = vi.spyOn(console, "log");
+    await recordTurns(store, "u1", "abcdefgh", [
+      { who: "you", text: said, source: "live" },
+      { who: "app", text: `You said: ${said}`, source: "local" },
+    ]);
+    const raw = JSON.stringify(await store.list("conversations"));
+    expect(raw).not.toMatch(/4826|123456|four eight two six|one two three four|4 8 2 6/i);
+    for (const spy of [info, log]) for (const c of spy.mock.calls) expect(JSON.stringify(c)).not.toMatch(/4826|123456/);
+    vi.restoreAllMocks();
+  });
+});

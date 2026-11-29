@@ -15,7 +15,7 @@ describe("Firestore rules (emulator)", () => {
   it("a signed-in browser cannot read, list, write or delete any of our collections", async () => {
     const user = await signInAnonymously(auth);
     const server = new FirestoreStore();
-    for (const col of ["pins", "pending", "challenges", "receipts", "app_limits", "limit_pending"]) {
+    for (const col of ["pins", "pending", "challenges", "receipts", "app_limits", "limit_pending", "conversations", "audit"]) {
       await server.put(col, user.user.uid, { secret: "server-only" });
       await expect(getDoc(doc(db, col, user.user.uid))).rejects.toMatchObject({ code: "permission-denied" });
       await expect(getDocs(collection(db, col))).rejects.toMatchObject({ code: "permission-denied" });
