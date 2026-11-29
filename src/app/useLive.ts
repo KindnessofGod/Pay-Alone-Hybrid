@@ -175,6 +175,11 @@ export function useLive(handlers: LiveHandlers) {
 
   const resume = useCallback(() => ctrl.current?.resume(), []);
   const pauseMic = useCallback(() => ctrl.current?.pauseMic(), []);
+  /** Ctrl: the Live voice stops at once (queued sound is cut, the rest of that turn dropped). */
+  const hush = useCallback(() => {
+    ctrl.current?.hush();
+    playerRef.current?.flush();
+  }, []);
   /** Space bar: the microphone stays closed until pressed again. */
   const togglePause = useCallback(() => {
     const c = ctrl.current;
@@ -201,5 +206,5 @@ export function useLive(handlers: LiveHandlers) {
   /** A plain text turn, e.g. a first-run line. Waits for the model to finish speaking when wait is set. */
   const sendText = useCallback(async (t: string, wait = false) => void (await ctrl.current?.sendText(t, { wait })), []);
   useEffect(() => () => void ctrl.current?.stop(), []);
-  return { active, turns, failed, paused, toolLog, start, stop, resume, pauseMic, togglePause, speakExact, sendText, afterGreeting };
+  return { active, turns, failed, paused, toolLog, start, stop, resume, pauseMic, hush, togglePause, speakExact, sendText, afterGreeting };
 }

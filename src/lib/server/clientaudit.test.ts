@@ -363,6 +363,9 @@ describe("mic_health and audio_gap (voice diagnostics: enums, booleans and small
     expect(validateClientEvent({ event: "audio_gap", count: -1 })).toBeNull();
     expect(validateClientEvent({ event: "audio_gap" })).toBeNull();
   });
+  it("hush (Ctrl) has no fields", () => {
+    expect(validateClientEvent({ event: "hush", text: "x" })).toEqual({ event: "hush", fields: { outcome: "ok" } });
+  });
   it("mic_reopened has no fields", () => {
     expect(validateClientEvent({ event: "mic_reopened", text: "x" })).toEqual({ event: "mic_reopened", fields: { outcome: "ok" } });
   });

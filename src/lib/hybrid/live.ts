@@ -445,13 +445,14 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
         counted++;
       }
       if (c.turnComplete) turnWaiters.splice(0).forEach((r) => r());
+      const silentHere = muted; // audio in the message that ends a dropped turn is still part of that turn
       if (c.turnComplete && restoreMuted !== null) {
         muted = holds.card ? true : restoreMuted;
         restoreMuted = null;
       }
       if (c.turnComplete && !reading && pendingCmds.length) await flushCommands();
       if (c.turnComplete && !reading) await fallback();
-      if (!muted) for (const p of c.modelTurn?.parts ?? []) if (p.inlineData?.data && (p.inlineData.mimeType ?? "").startsWith("audio/")) d.onAudioOut(p.inlineData.data);
+      if (!muted && !silentHere) for (const p of c.modelTurn?.parts ?? []) if (p.inlineData?.data && (p.inlineData.mimeType ?? "").startsWith("audio/")) d.onAudioOut(p.inlineData.data);
     } else if (m.type === "toolCall") {
       toolSeen = true;
       for (const call of (m as Extract<Msg, { type: "toolCall" }>).functionCalls) {
@@ -537,6 +538,14 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
       const run = exactQueue.then(() => runExact(template, { timeoutMs: o.timeoutMs ?? 20_000, startMs: o.startMs ?? EXACT_START_MS, names: o.names }));
       exactQueue = run.catch(() => undefined);
       return run;
+    },
+    /** Ctrl: stop talking now. Cuts what is queued and drops the rest of this turn; the next turn is heard again. The mic stays as it was. */
+    hush: () => {
+      if (ended) return;
+      if (exact) return endExact(exact, "spoken", true); // the person silenced our own read-back: do not repeat it in another voice
+      if (restoreMuted === null) restoreMuted = muted;
+      muted = true;
+      d.onInterrupted?.();
     },
     isMicPaused: gate.isPaused,
     /** Why the microphone is closed right now, as a fixed word (for the mic_health step log). */

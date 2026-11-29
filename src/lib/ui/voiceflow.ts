@@ -66,3 +66,8 @@ export function setupNext(step: SetupStep, ev: SetupEvent): { step: SetupStep; s
   if (step === "passkey" && (ev === "skip" || ev === "passkey_failed")) return { step: "done", say: "setupSkipped" };
   return { step, say: null };
 }
+
+/** Ctrl pressed on its own: silence the app at once (the same key screen readers use to stop talking). */
+export function hushKey(e: { key: string; repeat: boolean }): boolean {
+  return e.key === "Control" && !e.repeat;
+}

@@ -30,7 +30,7 @@ import { aiPill } from "@/lib/ui/status";
 import type { OrbMode } from "./GlassOrb";
 import Setup from "./Setup";
 import { amountSpoken, readLang, stringsFor, writeLang, type LangCode } from "@/lib/hybrid/languages";
-import { openingTurn, speakableForLive, startKey, APP_OPENED_AGAIN } from "@/lib/ui/voiceflow";
+import { openingTurn, speakableForLive, startKey, hushKey, APP_OPENED_AGAIN } from "@/lib/ui/voiceflow";
 import History, { useHistory } from "./History";
 import { takeResume, type Resume } from "@/lib/ui/resume";
 import { liveEnabled } from "@/lib/hybrid/live";
@@ -776,6 +776,22 @@ export default function Home() {
     await startLive();
   }, [live, ready, startLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Ctrl alone: the app stops talking at once, in every mode (the same key screen readers use). Nothing else changes.
+  useEffect(() => {
+    const onCtrl = (e: KeyboardEvent) => {
+      if (!hushKey(e)) return;
+      live.hush();
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        /* no browser voice */
+      }
+      reportEvent({ event: "hush" });
+    };
+    window.addEventListener("keydown", onCtrl);
+    return () => window.removeEventListener("keydown", onCtrl);
+  }, [live]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
@@ -1001,7 +1017,7 @@ export default function Home() {
     </>
   );
   const chatEl = (
-    <div aria-live="polite" className="chat">
+    <div aria-live="off" className="chat" /* the app speaks every line itself; a screen reader reading it too would talk over it */>
           {working && <p className="working">{working}</p>}
           {turns.length > 0 && (
             <ol className="chat" aria-label="Conversation">

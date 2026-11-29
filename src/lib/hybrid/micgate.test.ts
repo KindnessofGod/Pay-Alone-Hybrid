@@ -187,3 +187,23 @@ describe("onTurnText: each finished turn once, with its final text", () => {
     await c.stop();
   });
 });
+
+describe("hush (Ctrl): the app stops talking at once", () => {
+  const audio = (data: string, turnComplete = false) => ({ type: "serverContent", modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data } }] }, ...(turnComplete ? { turnComplete: true } : {}) });
+  it("cuts what is queued, drops the rest of that turn, and the next turn is heard again", async () => {
+    const { c, push, d } = setup();
+    push(audio("A1"));
+    await tick();
+    expect(d.onAudioOut).toHaveBeenCalledWith("A1");
+    c.hush();
+    expect(d.onInterrupted).toHaveBeenCalled();
+    push(audio("A2", true));
+    await tick();
+    expect(d.onAudioOut).not.toHaveBeenCalledWith("A2");
+    push(audio("B1"));
+    await tick();
+    expect(d.onAudioOut).toHaveBeenCalledWith("B1");
+    expect(c.micHold()).toBe("none"); // hushing never closes the microphone
+    await c.stop();
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_OPENED, APP_OPENED_AGAIN, isSkip, openingTurn, passkeyFailure, readBackFor, setupNext, speakableForLive, startKey } from "./voiceflow";
+import { APP_OPENED, APP_OPENED_AGAIN, isSkip, openingTurn, passkeyFailure, readBackFor, setupNext, speakableForLive, startKey, hushKey } from "./voiceflow";
 
 const store = (init: Record<string, string> = {}) => {
   const m = { ...init };
@@ -104,5 +104,13 @@ describe("setupNext (first-run setup steps)", () => {
   });
   it("nonsense events change nothing", () => {
     expect(setupNext("done", "pin_entered")).toEqual({ step: "done", say: null });
+  });
+});
+
+describe("hushKey: Ctrl alone silences the app, as in screen readers", () => {
+  it("only a lone Control press", () => {
+    expect(hushKey({ key: "Control", repeat: false })).toBe(true);
+    expect(hushKey({ key: "Control", repeat: true })).toBe(false);
+    for (const k of ["c", "Shift", "Alt", " ", "Enter"]) expect(hushKey({ key: k, repeat: false })).toBe(false);
   });
 });
