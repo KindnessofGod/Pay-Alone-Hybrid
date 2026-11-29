@@ -2,14 +2,16 @@
 // React glue for Gemini Live, the default conversation engine (?live=0 turns it off). The rules live in src/lib/hybrid/live.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeCodeOf, liveErrorCode, runLive, sanitizeReason, type LiveController, type LiveDeps, type LiveTurn, type SpeakExactResult } from "@/lib/hybrid/live";
-import { createPlayer, startMic } from "@/lib/hybrid/liveAudio";
-import { reportEvent } from "@/lib/firebase/client";
+import { createPlayer, startMic, type MicHandle } from "@/lib/hybrid/liveAudio";
+import { reportEvent, reportTurn } from "@/lib/firebase/client";
 import type { LangCode } from "@/lib/hybrid/languages";
 import type { DeviceCheckResult } from "@/lib/hybrid/nanocheck";
 
 export type LiveHandlers = Pick<LiveDeps, "contacts" | "limitMinor" | "present" | "understand" | "onTripwire" | "deviceCheck" | "walletCap" | "onCommand"> & {
   /** The Nano double-check finished (agree, mismatch or unavailable). A fixed word; the page lights the strip. */
   onCheck?: (c: DeviceCheckResult) => void;
+  /** True while any card (payment, limit, first-run setup) is open. The microphone may stay closed only for that, or for the person's own pause. */
+  isCardOpen?: () => boolean;
   /** Live ended by itself (socket closed or failed), not because the person stopped it. */
   onClosed?: () => void;
   pronunciation?: Record<string, string>;
@@ -30,6 +32,7 @@ export function useLive(handlers: LiveHandlers) {
   const ctrl = useRef<LiveController | null>(null);
   const stopAudio = useRef<() => void>(() => undefined);
   const playerRef = useRef<ReturnType<typeof createPlayer> | null>(null);
+  const healthTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const greeting = useRef<Promise<void>>(Promise.resolve());
   const [active, setActive] = useState(false);
   const [turns, setTurns] = useState<LiveTurn[]>([]);
@@ -39,6 +42,8 @@ export function useLive(handlers: LiveHandlers) {
   const [toolLog, setToolLog] = useState<{ call: { name: string; args?: unknown }; response: unknown }[]>([]);
 
   const teardown = useCallback(() => {
+    if (healthTimer.current) clearInterval(healthTimer.current);
+    healthTimer.current = null;
     stopAudio.current();
     stopAudio.current = () => undefined;
     ctrl.current = null;
@@ -56,12 +61,12 @@ export function useLive(handlers: LiveHandlers) {
     setFailed(false);
     setTurns([]);
     setToolLog([]);
-    let stopMic: (() => void) | undefined;
+    let mic: MicHandle | undefined;
     let player: ReturnType<typeof createPlayer> | undefined;
     let stage: "mic" | "player" | "connect" | "session" = "player";
     const fail = (e: unknown) => {
       const code = liveErrorCode(e);
-      stopMic?.();
+      mic?.stop();
       player?.close();
       const cc = closeCodeOf(e);
       reportEvent({ event: "live_session", outcome: "error", code, stage, reason: sanitizeReason(e), ...(cc === undefined ? {} : { close_code: cc }) });
@@ -97,6 +102,8 @@ export function useLive(handlers: LiveHandlers) {
           setToolLog((l) => [...l, { call: { name: e.call.name, args: e.call.args }, response: e.response }]);
         },
         onTurnDone: (who, chars) => reportEvent({ event: "live_turn", who, chars }),
+        // The saved conversation (test version, see server/convlog.ts): final text of each finished turn, once.
+        onTurnText: (who, text) => reportTurn({ who: who === "person" ? "you" : "assistant", text, source: "live" }),
         onTurns: setTurns,
         onTripwire: (s) => {
           p.flush();
@@ -107,7 +114,7 @@ export function useLive(handlers: LiveHandlers) {
         onAudioOut: (b) => p.play(b),
         onInterrupted: () => p.flush(),
         onEnd: (how, code, detail) => {
-          stopMic?.();
+          mic?.stop();
           p.close();
           teardown();
           if (how === "error") {
@@ -131,7 +138,33 @@ export function useLive(handlers: LiveHandlers) {
       reportEvent({ event: "live_session", outcome: "started" });
       greeting.current = c.sendText(opening, { wait: true }).catch(() => undefined); // the model speaks first: nobody here can see the screen
       stage = "mic";
-      stopMic = await startMic((b) => ctrl.current?.sendMic(b));
+      mic = await startMic((b) => ctrl.current?.sendMic(b));
+      // Every 5 s: how the microphone and the voice are doing (counts and fixed words), and a safety net that
+      // reopens a microphone that was closed for a card that is no longer there.
+      const m = mic;
+      let stale = 0;
+      healthTimer.current = setInterval(() => {
+        const live = ctrl.current;
+        if (!live) return;
+        try {
+          const mh = m.health();
+          const ph = p.health();
+          const st = live.micStats();
+          const hold = live.micHold();
+          reportEvent({ event: "mic_health", sent: Math.min(st.sent, 100_000), dropped: Math.min(st.dropped, 100_000), paused: live.isMicPaused(), hold, level: mh.level, ctx: mh.ctx, worklet: mh.worklet, gaps: Math.min(ph.gaps, 100_000) });
+          if (ph.gaps > 0) reportEvent({ event: "audio_gap", count: Math.min(ph.gaps, 1000) });
+          if (mh.ctx === "suspended") m.wake();
+          const cardOpen = h.current.isCardOpen?.() ?? false;
+          if (live.isMicPaused() && hold !== "user" && !cardOpen) stale++;
+          else stale = 0;
+          if (stale >= 2 && live.releaseStale(cardOpen)) {
+            stale = 0;
+            reportEvent({ event: "mic_reopened" });
+          }
+        } catch {
+          /* diagnostics never break the voice */
+        }
+      }, 5_000);
       return true;
     } catch (e) {
       fail(e);

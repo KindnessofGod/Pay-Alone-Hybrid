@@ -363,6 +363,9 @@ describe("mic_health and audio_gap (voice diagnostics: enums, booleans and small
     expect(validateClientEvent({ event: "audio_gap", count: -1 })).toBeNull();
     expect(validateClientEvent({ event: "audio_gap" })).toBeNull();
   });
+  it("mic_reopened has no fields", () => {
+    expect(validateClientEvent({ event: "mic_reopened", text: "x" })).toEqual({ event: "mic_reopened", fields: { outcome: "ok" } });
+  });
   it("the stored record keeps the fields and prints them on the console line", async () => {
     const store = new MemoryStore();
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);

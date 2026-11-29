@@ -160,3 +160,30 @@ describe("first-run setup and the card together", () => {
     await c.stop();
   });
 });
+
+describe("onTurnText: each finished turn once, with its final text", () => {
+  it("reports the person's and the model's finished turns in order, once each", async () => {
+    const { s, push } = pushSession();
+    const got: [string, string][] = [];
+    const d = { contacts: [], limitMinor: () => "1", present: async () => true, onTurns: vi.fn(), onTripwire: vi.fn(), onAudioOut: vi.fn(), onEnd: vi.fn(), onTurnText: (w: string, t: string) => got.push([w, t]) } as unknown as LiveDeps;
+    const c = runLive(s, d);
+    push({ type: "serverContent", inputTranscription: { text: "hello " } });
+    push({ type: "serverContent", inputTranscription: { text: "there" } });
+    push({ type: "serverContent", outputTranscription: { text: "Hi!" } });
+    push({ type: "serverContent", turnComplete: true });
+    await tick();
+    expect(got).toEqual([["person", "hello there"], ["assistant", "Hi!"]]);
+    await c.stop();
+  });
+  it("never reports a turn that tripped the PIN tripwire", async () => {
+    const { s, push } = pushSession();
+    const got: string[] = [];
+    const d = { contacts: [], limitMinor: () => "1", present: async () => true, onTurns: vi.fn(), onTripwire: vi.fn(), onAudioOut: vi.fn(), onEnd: vi.fn(), onTurnText: (_: string, t: string) => got.push(t) } as unknown as LiveDeps;
+    const c = runLive(s, d);
+    push({ type: "serverContent", inputTranscription: { text: "my pin is 4826" } });
+    push({ type: "serverContent", turnComplete: true });
+    await tick();
+    expect(got).toEqual([]);
+    await c.stop();
+  });
+});

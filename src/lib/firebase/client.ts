@@ -8,6 +8,7 @@ import { getAI, GoogleAIBackend, type AI } from "firebase/ai";
 import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
 import type { Policy } from "../hybrid/understand";
 import { createEventQueue, makeSid } from "../ui/eventqueue";
+import { createTurnQueue, type QueuedTurn } from "../ui/turnqueue";
 
 let app: FirebaseApp | undefined;
 let ai: AI | undefined;
@@ -106,6 +107,8 @@ export async function api<T = Record<string, unknown>>(path: string, body: unkno
 }
 
 let queue: ReturnType<typeof createEventQueue> | null = null;
+const pageSid = makeSid(); // one id per page load, shared by the step log and the conversation log so they can be matched
+let turnQueue: ReturnType<typeof createTurnQueue> | null = null;
 
 /** One queue per page load: events are batched and sent every 2 s, at 20 events, or when the page is hidden. */
 function eventQueue() {
@@ -115,7 +118,7 @@ function eventQueue() {
     schedule: (fn, ms) => setTimeout(fn, ms),
     cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     now: () => performance.now(),
-    sid: makeSid(),
+    sid: pageSid,
   });
   // Best effort on leaving: a keepalive fetch (sendBeacon cannot carry the sign-in header).
   const leave = () => queue?.flush(true);
@@ -133,6 +136,30 @@ export function reportEvent(fields: Record<string, string | number | boolean>, o
   if (!firebaseConfigured()) return;
   try {
     eventQueue().push(fields, opts);
+  } catch {
+    // logging never breaks the app
+  }
+}
+
+/**
+ * Saves one finished conversation turn on the server (test version: the owner reads these to improve the app; the server hides
+ * PINs and long digit runs, see server/convlog.ts). Fire and forget, batched; never throws, never blocks the voice.
+ */
+export function reportTurn(turn: QueuedTurn): void {
+  if (!firebaseConfigured()) return;
+  try {
+    if (!turnQueue) {
+      turnQueue = createTurnQueue({
+        send: (turns, o) => void api("/api/convlog", { sid: pageSid, turns }, { keepalive: o.unloading }).catch(() => undefined),
+        schedule: (fn, ms) => setTimeout(fn, ms),
+        cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+        sid: pageSid,
+      });
+      const leave = () => turnQueue?.flush(true);
+      window.addEventListener("pagehide", leave);
+      document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && leave());
+    }
+    turnQueue.push(turn);
   } catch {
     // logging never breaks the app
   }

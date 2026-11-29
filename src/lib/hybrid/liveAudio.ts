@@ -96,6 +96,8 @@ registerProcessor("pa-mic", PaMic);`;
 
 export interface MicHandle {
   stop: () => void;
+  /** Wakes the audio context if the browser suspended it. */
+  wake: () => void;
   /** Fixed-shape facts about the microphone since the last call: chunks made, loudest peak (0-100), audio context state, worklet or fallback. Never audio. */
   health: () => { chunks: number; level: number; ctx: CtxState; worklet: boolean };
 }
@@ -137,6 +139,7 @@ export async function startMic(onChunk: (b64: string) => void): Promise<MicHandl
     node = proc;
   }
   return {
+    wake: () => void ctx.resume().catch(() => undefined),
     stop: () => {
       try {
         if (node instanceof ScriptProcessorNode) node.onaudioprocess = null;

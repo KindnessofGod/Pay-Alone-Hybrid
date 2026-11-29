@@ -233,6 +233,8 @@ export interface LiveDeps {
   onTool?: (e: { shown: boolean; reason: string; call: { name: string; args?: unknown }; response: ToolResponse }) => void;
   /** A finished turn: who spoke and how many characters. Counts only. */
   onTurnDone?: (who: "person" | "assistant", chars: number) => void;
+  /** A finished turn with its final text (the person's words as we transcribed them, or what the model said and was heard). For the saved conversation log. */
+  onTurnText?: (who: "person" | "assistant", text: string) => void;
   onTurns: (turns: LiveTurn[]) => void;
   onTripwire: (secret: SecretKind) => void;
   /** Base64 16-bit PCM at 24 kHz from the model. Not called while output is muted. */
@@ -437,7 +439,9 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
       turns = applyServerContent(turns, heard);
       d.onTurns(turns);
       while (counted < turns.length && turns[counted].final) {
-        d.onTurnDone?.(turns[counted].who === "you" ? "person" : "assistant", turns[counted].text.length);
+        const who = turns[counted].who === "you" ? "person" : "assistant";
+        d.onTurnDone?.(who, turns[counted].text.length);
+        d.onTurnText?.(who, turns[counted].text);
         counted++;
       }
       if (c.turnComplete) turnWaiters.splice(0).forEach((r) => r());

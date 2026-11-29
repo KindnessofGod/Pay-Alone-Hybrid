@@ -36,6 +36,8 @@ Voice payments for people who cannot use a banking screen: blind and low-vision 
 9. **"No" means no**: "No, don't send it" cancels; a spoken "yes" only asks for the PIN: `src/lib/hybrid/confirm.ts` (+ test).
 10. **Audit log and history**: every server step (`pin_set`, `pay_start`, `pay_finish`, `pay_cancel`, `wallet_connect`, `wallet_callback`, `passkey_options`, `passkey_register`) and a small fixed list of browser steps (`/api/audit`) is saved to Firestore (`audit`, whitelisted fields only: no PIN, token, name or sentence) and printed as one `audit ...` console line. The page section "My receipts and activity" (`/api/history`) shows your last 20 receipts (REAL or SIMULATED badge) and 30 events, so a payment can be proven after a page reset.
 
+11. **Saved conversations (test version, owner-requested)**: what the person and the app said is saved server-side to Firestore (`conversations`, server only; the rules deny every browser) so the owner can read it and improve the app. Every text passes the spoken-PIN tripwire first (a trip stores a fixed sentence instead), any run of 4 or more digits is hidden unless an amount word follows it, text is cut at 500 characters and a session keeps 200 turns at most (`src/lib/server/convlog.ts`). The start screen says so. Read with `GET /api/admin/conversations?key=...` (env `ADMIN_READ_KEY`; 404 when unset). Voice health (`mic_health`, `audio_gap`: counts and fixed words only, no audio) goes into the audit log.
+
 ## What is real and what is simulated
 | Part | Status |
 |---|---|

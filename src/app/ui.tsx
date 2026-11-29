@@ -219,7 +219,7 @@ export function LanguagePicker({ value, onChange, id = "lang", className = "" }:
  */
 export function StartLayer({ lang, onLang, onStart, busy = false, inline = false }: { lang: LangCode; onLang?: (c: LangCode) => void; onStart?: () => void; busy?: boolean; inline?: boolean }) {
   return (
-    <div className={`startlayer${inline ? " inline" : ""}`} role="button" tabIndex={0} autoFocus={!inline} aria-label="Pay Alone. Press any key or tap anywhere to start. Pay Alone will then speak to you." onClick={() => onStart?.()} aria-busy={busy}>
+    <div className={`startlayer${inline ? " inline" : ""}`} role="button" tabIndex={0} autoFocus={!inline} aria-label="Pay Alone. Press any key or tap anywhere to start. Pay Alone will then speak to you. Test version: conversations are saved to improve the app. Never say your PIN." onClick={() => onStart?.()} aria-busy={busy}>
       <div className="startinner">
         <div className="startbrand" aria-hidden="true">
           <span className="mark big"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zm-3 9l2 2 4-4" /></svg></span>
@@ -228,6 +228,7 @@ export function StartLayer({ lang, onLang, onStart, busy = false, inline = false
         <div className="startorb"><GlassOrb mode={busy ? "connecting" : "idle"} size="min(17rem, 54vw)" /></div>
         <p className="starttext">{busy ? "Starting…" : "Press any key or tap anywhere to start"}</p>
         <p className="startsub">Pay Alone will speak to you first. You can talk to it. Test money only.</p>
+        <p className="startsub" data-testid="conv-notice">Test version: conversations are saved to improve the app. Never say your PIN.</p>
         <div className="startlang" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
           <LanguagePicker id="lang-start" value={lang} onChange={onLang} />
         </div>

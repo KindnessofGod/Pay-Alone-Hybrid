@@ -7,7 +7,7 @@ import type { Contact } from "@/lib/hybrid/crosscheck";
 import { nanoAvailability } from "@/lib/hybrid/device";
 import { installLocalSpeech, listenOnce, localSpeechStatus, say, SpeechError, speechErrorInfo, stopListening } from "@/lib/hybrid/listen";
 import { readCloudOptIn, writeCloudOptIn } from "@/lib/hybrid/speechoptin";
-import { api, firebaseApp, firebaseConfigured, remoteSettings, reportEvent } from "@/lib/firebase/client";
+import { api, firebaseApp, firebaseConfigured, remoteSettings, reportEvent, reportTurn } from "@/lib/firebase/client";
 import { speechMode, type SpeechStatus } from "@/lib/hybrid/speechpolicy";
 import { chatEngines, firebaseEngines, lastCall, prepareOnDevice, warmUpOnDevice } from "@/lib/firebase/engines";
 import { isEmbedMuted } from "@/lib/embed";
@@ -92,6 +92,7 @@ export default function Home() {
   const history = useRef<ChatTurn[]>([]); // what the open conversation may see (chat.ts drops secrets and keeps the last few)
   const addTurn = useCallback((who: "you" | "app", text: string, ai?: { source: "on_device" | "cloud"; sent?: string }) => {
     if (!text) return;
+    reportTurn({ who: who === "you" ? "you" : "app", text, source: "local" }); // saved on the server for the owner; PINs and long digit runs are hidden there too
     history.current = [...history.current, { who, text }].slice(-12);
     setTurns((t) => [...t, { who, text, ...(ai ? { ai: ai.source, sent: ai.sent } : {}) }].slice(-6));
   }, []);
@@ -223,6 +224,7 @@ export default function Home() {
   liveSettings.current = { policy, limitMinor, nano };
   const capRef = useRef<Amount | null>(null); // the weekly ceiling an app limit must stay under
   const cmdRef = useRef<(c: CommandOk) => Promise<{ ok: boolean; card?: boolean }>>(async () => ({ ok: false }));
+  const cardOpenRef = useRef(false); // a payment, limit or first-run setup card is open (the microphone may then stay closed)
   const live = useLive({
     contacts: CONTACTS,
     pronunciation: CONTACT_PRONUNCIATION,
@@ -249,6 +251,7 @@ export default function Home() {
       }
     },
     onCheck: setLastCheck,
+    isCardOpen: () => cardOpenRef.current,
     onClosed: () => dispatchHand.current({ type: "live_closed", online: typeof navigator === "undefined" ? true : navigator.onLine }),
     // Opens the existing Approve card (server quote, fingerprint or PIN). The read-back is our own template.
     present: async (r, said, meta) => {
@@ -476,6 +479,7 @@ export default function Home() {
 
   const talk = useCallback(
     async (auto = false, forceCloud = false) => {
+      if (liveRef.current?.active) return; // Gemini Live owns the microphone: never open the browser recognizer on top of it
       const sp = speech === "installable" ? "none" : speech;
       if (busy.current) {
         if (!auto) reportEvent({ event: "mic_tap", state: "stop", speech: sp });
@@ -595,6 +599,7 @@ export default function Home() {
       const L = langRef.current;
       await speak(L === "en" ? requestPrompt(rq.shopName, amt, rq.ref) : stringsFor(L).requestPrompt({ shop: rq.shopName, amount: amountSpoken(rq.amountMinor, L), ref: rq.ref }), { names: [rq.shopName] }).catch(() => undefined);
       if (!readyRef.current || !micRef.current || busy.current || approvingRef.current || incomingRef.current?.id !== rq.id) return;
+      if (liveRef.current?.active) return; // Live owns the microphone; the request card stays on screen to tap
       busy.current = true;
       setListening(true);
       let said = "";
@@ -784,12 +789,15 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKey);
   }, [begun, ready, talk, approving, limitReq, setupOn, live, liveUsable, toggleLive]);
 
-  // Closed microphone for Live while the first-run card is open (a PIN is being typed), open again after.
+  // Closed microphone for Live while ANY card is open (a PIN may be typed or said), open again after the last one closes.
+  // One rule for all cards, so closing one card cannot reopen the microphone under another.
+  const cardOpen = Boolean(approving || limitReq || setupOn);
+  cardOpenRef.current = cardOpen;
   useEffect(() => {
-    if (!setupOn) return;
+    if (!cardOpen) return;
     live.pauseMic();
     return () => live.resume();
-  }, [setupOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cardOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Changing the language reconnects Live in the new one (a click or key press is a gesture, so audio is allowed).
   const changeLang = useCallback(
