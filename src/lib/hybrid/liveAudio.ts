@@ -122,9 +122,11 @@ export async function startMic(onChunk: (b64: string) => void): Promise<MicHandl
     try {
       url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: "application/javascript" }));
       await ctx.audioWorklet.addModule(url);
-      const w = new AudioWorkletNode(ctx, "pa-mic", { numberOfInputs: 1, numberOfOutputs: 0 });
+      // One silent output wired to the speakers so every browser keeps pulling the node (it never writes sound)
+      const w = new AudioWorkletNode(ctx, "pa-mic", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       w.port.onmessage = (e) => batcher.push(e.data as Float32Array);
       src.connect(w);
+      w.connect(ctx.destination);
       node = w;
       worklet = true;
     } catch {
