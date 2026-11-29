@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { floatToPcm16Base64, pcm16Base64ToFloat } from "./liveAudio";
+import { createBatcher, floatToPcm16Base64, JITTER_S, pcm16Base64ToFloat, peakPercent, scheduleChunk } from "./liveAudio";
 
 describe("live audio helpers", () => {
   it("float samples become 16-bit little-endian PCM in base64 and back", () => {
@@ -15,5 +15,72 @@ describe("live audio helpers", () => {
   it("clips out-of-range samples", () => {
     const v = new DataView(Uint8Array.from(atob(floatToPcm16Base64(new Float32Array([5, -5]))), (c) => c.charCodeAt(0)).buffer);
     expect([v.getInt16(0, true), v.getInt16(2, true)]).toEqual([32767, -32768]);
+  });
+});
+
+describe("player scheduling (jitter buffer)", () => {
+  it("the very first chunk starts after a small cushion, and is not an underrun", () => {
+    const r = scheduleChunk(0, 10, 0.2);
+    expect(r.start).toBeCloseTo(10 + JITTER_S, 5);
+    expect(r.next).toBeCloseTo(10 + JITTER_S + 0.2, 5);
+    expect(r.underrun).toBe(false);
+  });
+  it("a chunk that arrives while sound is still queued is appended with no gap", () => {
+    const r = scheduleChunk(10.5, 10, 0.2);
+    expect(r.start).toBe(10.5);
+    expect(r.next).toBeCloseTo(10.7, 5);
+    expect(r.underrun).toBe(false);
+  });
+  it("when the queue has drained, the next chunk waits for a cushion again and counts as an underrun", () => {
+    const r = scheduleChunk(10.0, 10.3, 0.2);
+    expect(r.start).toBeCloseTo(10.3 + JITTER_S, 5);
+    expect(r.underrun).toBe(true);
+  });
+  it("a queue about to drain (less than the epsilon left) is treated as drained", () => {
+    expect(scheduleChunk(10.01, 10, 0.2).underrun).toBe(true);
+  });
+  it("many on-time chunks stay back to back", () => {
+    let at = 0;
+    let t = 1;
+    const starts: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = scheduleChunk(at, t, 0.1);
+      starts.push(r.start);
+      at = r.next;
+      t += 0.05; // chunks arrive faster than they play
+    }
+    for (let i = 1; i < starts.length; i++) expect(starts[i]).toBeCloseTo(starts[i - 1] + 0.1, 5);
+  });
+});
+
+describe("mic batching and level", () => {
+  it("collects small frames into one batch of the target size", () => {
+    const out: number[] = [];
+    const b = createBatcher(1600, (f) => out.push(f.length));
+    for (let i = 0; i < 12; i++) b.push(new Float32Array(128)); // 1536 samples: not yet
+    expect(out).toEqual([]);
+    b.push(new Float32Array(128)); // 1664
+    expect(out).toEqual([1664]);
+    expect(b.pending()).toBe(0);
+  });
+  it("keeps the order of the samples", () => {
+    const got: Float32Array[] = [];
+    const b = createBatcher(4, (f) => got.push(f));
+    b.push(new Float32Array([1, 2, 3]));
+    b.push(new Float32Array([4, 5]));
+    expect(Array.from(got[0])).toEqual([1, 2, 3, 4, 5]);
+  });
+  it("reset drops what is waiting", () => {
+    const got: Float32Array[] = [];
+    const b = createBatcher(10, (f) => got.push(f));
+    b.push(new Float32Array(3));
+    b.reset();
+    expect(b.pending()).toBe(0);
+    expect(got).toEqual([]);
+  });
+  it("peakPercent is the loudest sample as a whole number 0 to 100", () => {
+    expect(peakPercent(new Float32Array([0, 0.5, -0.25]))).toBe(50);
+    expect(peakPercent(new Float32Array([0, -2]))).toBe(100);
+    expect(peakPercent(new Float32Array(0))).toBe(0);
   });
 });

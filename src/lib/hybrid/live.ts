@@ -80,9 +80,22 @@ export function currentInput(turns: LiveTurn[]): string {
 /** Chunks pass while open and are dropped (never queued) while paused, e.g. during approval. */
 export function createMicGate<T>(send: (chunk: T) => void) {
   let paused = false;
+  let sent = 0;
+  let dropped = 0;
   return {
     push: (c: T) => {
-      if (!paused) send(c);
+      if (paused) dropped++;
+      else {
+        sent++;
+        send(c);
+      }
+    },
+    /** Chunks sent and dropped since the last call (counts only), for the mic_health step log. */
+    stats: () => {
+      const r = { sent, dropped };
+      sent = 0;
+      dropped = 0;
+      return r;
     },
     pause: () => void (paused = true),
     resume: () => void (paused = false),
@@ -372,7 +385,11 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
       muted = false;
       timer = setTimeout(() => endExact(e, "failed", true), o.timeoutMs);
       e.startTimer = setTimeout(() => !e.started && endExact(e, "no_start", true, "no_start"), o.startMs); // Live has not begun to speak: our own voice takes over
-      session.sendTextRealtime(exactInstruction(template)).catch(() => endExact(e, "failed", false));
+      try {
+        session.sendTextRealtime(exactInstruction(template)).catch(() => endExact(e, "failed", false));
+      } catch {
+        endExact(e, "failed", false); // a socket that throws at once must not leave the microphone closed
+      }
     });
   }
 
@@ -518,6 +535,30 @@ export function runLive(session: LiveSessionLike, d: LiveDeps, opts: { startMute
       return run;
     },
     isMicPaused: gate.isPaused,
+    /** Why the microphone is closed right now, as a fixed word (for the mic_health step log). */
+    micHold: (): "user" | "card" | "exact" | "none" => (holds.user ? "user" : holds.card ? "card" : holds.exact ? "exact" : "none"),
+    /** Chunks sent and dropped since the last call. */
+    micStats: gate.stats,
+    /**
+     * Safety net: a card hold nobody cleared (the page closed its card without calling resume) or an exact-read hold with no read
+     * running would keep the microphone closed for good. cardOpen = the page says a card is really open. The person's own
+     * pause is never touched. True when something was released.
+     */
+    releaseStale: (cardOpen: boolean): boolean => {
+      if (ended) return false;
+      let changed = false;
+      if (!cardOpen && holds.card) {
+        holds.card = false;
+        if (restoreMuted === null && !exact) muted = false;
+        changed = true;
+      }
+      if (!exact && holds.exact) {
+        holds.exact = false;
+        changed = true;
+      }
+      if (changed) syncGate();
+      return changed;
+    },
     setOutputMuted: (v: boolean) => void (muted = v),
     stop: () => finish("ended", "stopped"),
   };
