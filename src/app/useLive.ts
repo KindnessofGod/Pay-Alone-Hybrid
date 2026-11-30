@@ -10,6 +10,8 @@ import type { DeviceCheckResult } from "@/lib/hybrid/nanocheck";
 export type LiveHandlers = Pick<LiveDeps, "contacts" | "limitMinor" | "present" | "understand" | "onTripwire" | "deviceCheck" | "walletCap" | "onCommand"> & {
   /** The Nano double-check finished (agree, mismatch or unavailable). A fixed word; the page lights the strip. */
   onCheck?: (c: DeviceCheckResult) => void;
+  /** A finished sentence from the person (final text). The page runs the on-device scam check on it. */
+  onPersonTurn?: (text: string) => void;
   /** True while any card (payment, limit, first-run setup) is open. The microphone may stay closed only for that, or for the person's own pause. */
   isCardOpen?: () => boolean;
   /** Live ended by itself (socket closed or failed), not because the person stopped it. */
@@ -103,7 +105,10 @@ export function useLive(handlers: LiveHandlers) {
         },
         onTurnDone: (who, chars) => reportEvent({ event: "live_turn", who, chars }),
         // The saved conversation (test version, see server/convlog.ts): final text of each finished turn, once.
-        onTurnText: (who, text) => reportTurn({ who: who === "person" ? "you" : "assistant", text, source: "live" }),
+        onTurnText: (who, text) => {
+          reportTurn({ who: who === "person" ? "you" : "assistant", text, source: "live" });
+          if (who === "person") h.current.onPersonTurn?.(text);
+        },
         onTurns: setTurns,
         onTripwire: (s) => {
           p.flush();

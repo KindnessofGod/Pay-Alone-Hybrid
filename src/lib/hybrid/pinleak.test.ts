@@ -170,3 +170,14 @@ describe("PIN-leak test: the saved conversation log never stores a spoken PIN", 
     vi.restoreAllMocks();
   });
 });
+
+describe("PIN-leak test: scam check and money questions never give a PIN to a model", () => {
+  it.each(["someone asked for my pin 4826", "the code na 4826, what did I spend this week", "my pin is four eight two six"])("%s", async (said) => {
+    const { scamCheck } = await import("./scamcheck");
+    const { moneyIntent } = await import("./moneyqa");
+    const onDevice = vi.fn(async () => "none");
+    await scamCheck(said, { deviceAvailable: true, onDevice });
+    await moneyIntent(said, { contacts, deviceAvailable: true, onDevice });
+    expect(onDevice).not.toHaveBeenCalled();
+  });
+});

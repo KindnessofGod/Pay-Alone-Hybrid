@@ -172,3 +172,6 @@ export const chatEngines: ChatEngines = {
   },
   onDeviceBusy,
 };
+
+/** Scam check and money questions: one short plain-text answer from Gemini Nano on THIS device (ONLY_ON_DEVICE, never the cloud). */
+export const nanoWord = (text: string): Promise<string> => onDeviceCall(chatOnDevice(), text, 4_000);

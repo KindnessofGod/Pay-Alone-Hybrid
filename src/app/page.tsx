@@ -9,7 +9,7 @@ import { installLocalSpeech, listenOnce, localSpeechStatus, say, SpeechError, sp
 import { readCloudOptIn, writeCloudOptIn } from "@/lib/hybrid/speechoptin";
 import { api, firebaseApp, firebaseConfigured, remoteSettings, reportEvent, reportTurn } from "@/lib/firebase/client";
 import { speechMode, type SpeechStatus } from "@/lib/hybrid/speechpolicy";
-import { chatEngines, firebaseEngines, lastCall, prepareOnDevice, warmUpOnDevice } from "@/lib/firebase/engines";
+import { chatEngines, firebaseEngines, lastCall, nanoWord, prepareOnDevice, warmUpOnDevice } from "@/lib/firebase/engines";
 import { isEmbedMuted } from "@/lib/embed";
 import { DEMO_CONTACTS, CONTACT_PRONUNCIATION } from "@/lib/demo/contacts";
 import { setVoiceLang, setVoiceSpeed, speaker } from "@/lib/hybrid/ttsBrowser";
@@ -39,6 +39,9 @@ import { useLive } from "./useLive";
 import { runDeviceCheck, type DeviceCheckResult } from "@/lib/hybrid/nanocheck";
 import { initialHandoff, stepHandoff, type HandoffEvent } from "@/lib/hybrid/handoff";
 import { hybridStrip } from "@/lib/hybrid/strip";
+import { canWarnAgain, scamCheck, scamWarning, type ScamResult } from "@/lib/hybrid/scamcheck";
+import { moneyAnswer, moneyIntent, type MoneyReceipt } from "@/lib/hybrid/moneyqa";
+import { loadCachedReceipts, saveCachedReceipts } from "@/lib/ui/receiptcache";
 import PayCode, { usePayCode } from "./PayCode";
 import { answerToRequest, payCodeSpeech, requestPrompt } from "@/lib/ui/requestprompt";
 import { bigAmount } from "@/lib/ui/amountview";
@@ -222,6 +225,24 @@ export default function Home() {
   const dispatchHand = useRef<(e: HandoffEvent) => void>(() => undefined);
   const liveSettings = useRef<{ policy: Policy; limitMinor: string; nano: string }>({ policy, limitMinor, nano });
   liveSettings.current = { policy, limitMinor, nano };
+  // On-device scam check (scamcheck.ts) and offline money questions (moneyqa.ts). Gemini Nano on this device, or plain rules.
+  const [lastScam, setLastScam] = useState<ScamResult | null>(null);
+  const [scamChecking, setScamChecking] = useState(false);
+  const lastWarnAt = useRef<number | null>(null);
+  const receiptsRef = useRef<MoneyReceipt[] | null>(null); // this session's receipts from the server, once loaded
+  const cachedRef = useRef<MoneyReceipt[]>([]); // the copy kept on this device (receiptcache.ts), for when offline
+  const nanoReady = () => liveSettings.current.nano === "available" || liveSettings.current.nano === "warming up";
+  const runScam = useCallback(async (said: string): Promise<ScamResult> => {
+    setScamChecking(true);
+    try {
+      const r = await scamCheck(said, { deviceAvailable: nanoReady(), onDevice: nanoWord, onDeviceBusy: firebaseEngines.onDeviceBusy });
+      setLastScam(r);
+      reportEvent({ event: "scam_check", result: r.category, source: r.source }); // a category word and where it ran, never the sentence
+      return r;
+    } finally {
+      setScamChecking(false);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const capRef = useRef<Amount | null>(null); // the weekly ceiling an app limit must stay under
   const cmdRef = useRef<(c: CommandOk) => Promise<{ ok: boolean; card?: boolean }>>(async () => ({ ok: false }));
   const cardOpenRef = useRef(false); // a payment, limit or first-run setup card is open (the microphone may then stay closed)
@@ -251,6 +272,20 @@ export default function Home() {
       }
     },
     onCheck: setLastCheck,
+    // Live (online): every finished sentence of the person is also checked for a scam, on this device, in the background.
+    // A warning goes through the same one-voice path as our other templates, at most once a minute.
+    onPersonTurn: (text) => {
+      if (!canWarnAgain(lastWarnAt.current, Date.now())) return;
+      void runScam(text)
+        .then(async (r) => {
+          if (r.category === "none" || !canWarnAgain(lastWarnAt.current, Date.now())) return;
+          lastWarnAt.current = Date.now();
+          const t = scamWarning(r.category);
+          addTurn("app", t);
+          await speak(t).catch(() => undefined);
+        })
+        .catch(() => undefined);
+    },
     isCardOpen: () => cardOpenRef.current,
     onClosed: () => dispatchHand.current({ type: "live_closed", online: typeof navigator === "undefined" ? true : navigator.onLine }),
     // Opens the existing Approve card (server quote, fingerprint or PIN). The read-back is our own template.
@@ -370,6 +405,31 @@ export default function Home() {
       setApproving(null);
       const c = now ?? { policy, limitMinor, nano };
       const my = ++seq.current;
+      // 1. Scam check, on this device, before anything else. A warning is spoken and NO payment is started from this sentence.
+      const sc = await runScam(said);
+      if (my !== seq.current) return false;
+      if (sc.category !== "none") {
+        const t = scamWarning(sc.category);
+        lastWarnAt.current = Date.now();
+        addTurn("you", said);
+        addTurn("app", t);
+        await speak(t).catch(() => undefined);
+        return via === "voice" && my === seq.current;
+      }
+      // 2. Questions about the person's own receipts, answered from the copy on this device (works offline).
+      const cmdName = spokenSecret(said).tripped ? null : parseInstantCommand(said)?.command;
+      if (!spokenSecret(said).tripped && (!cmdName || cmdName === "read_last_receipt")) {
+        const reading = await moneyIntent(said, { contacts: CONTACTS, deviceAvailable: nanoReady(), onDevice: nanoWord, onDeviceBusy: firebaseEngines.onDeviceBusy });
+        if (my !== seq.current) return false;
+        reportEvent({ event: "money_qa", intent: reading.intent.kind, source: reading.source }); // a kind word and where it ran, never the words
+        if (reading.intent.kind !== "none") {
+          const a = moneyAnswer(reading.intent, receiptsRef.current ?? cachedRef.current, Date.now(), CONTACTS);
+          addTurn("you", said);
+          addTurn("app", a.text);
+          await speak(a.text, a.names.length ? { names: a.names } : undefined).catch(() => undefined);
+          return via === "voice" && my === seq.current;
+        }
+      }
       // The same app commands as Live, from typed words or on-device speech: plain rules, checked by the same code.
       const ic = spokenSecret(said).tripped ? null : parseInstantCommand(said);
       if (ic) {
@@ -469,7 +529,7 @@ export default function Home() {
       }
       return false;
     },
-    [limitMinor, policy, nano, speak, addTurn],
+    [limitMinor, policy, nano, speak, addTurn, runScam],
   );
 
   const askConsent = useCallback(async () => {
@@ -894,7 +954,7 @@ export default function Home() {
 
   const nanoUsable = nano === "available" || nano === "warming up";
   const stripMode = hand.mode === "cloud" && !live.failed ? "cloud" : "device";
-  const stripFacts = { mode: stripMode, liveActive: live.active, nanoUsable, checking, offer: hand.offer } as const;
+  const stripFacts = { mode: stripMode, liveActive: live.active, nanoUsable, checking, offer: hand.offer, lastScam, scamChecking } as const;
   const panelStrip = hybridStrip({ ...stripFacts, lastCheck });
   const approveStrip = hybridStrip({ ...stripFacts, checking: false, lastCheck: approving?.nanoChecked ? { result: "agree", source: "on_device" } : null });
   const approveEl = approving ? (
@@ -1110,6 +1170,24 @@ export default function Home() {
   const code = usePayCode(begun);
   const receipts = hist.data?.receipts ?? null;
 
+  // The small on-device copy of the receipts (receiptcache.ts): read once at start, rewritten whenever the server's list loads.
+  useEffect(() => {
+    try {
+      cachedRef.current = loadCachedReceipts(window.localStorage);
+    } catch {
+      cachedRef.current = [];
+    }
+  }, []);
+  useEffect(() => {
+    if (!receipts) return;
+    try {
+      saveCachedReceipts(window.localStorage, receipts);
+    } catch {
+      /* no storage: online answers only */
+    }
+    cachedRef.current = receipts;
+  }, [receipts]);
+
   // The wallet's weekly limit and whether a fingerprint is saved, from the server. Asked after the first press and after each payment.
   const refreshAccount = useCallback(async () => {
     if (!firebaseConfigured()) return;
@@ -1139,6 +1217,7 @@ export default function Home() {
   const nowMs = Date.now();
   const effCap = effectiveCap(wallet?.cap ?? null, appLimit); // the lower of the wallet's limit and this app's own
   capRef.current = wallet?.cap ?? statusCap;
+  receiptsRef.current = receipts;
   const left = leftThisWeek(wallet ? { ...wallet, cap: effCap, connected } : connected ? { connected, cap: null } : null, receipts, nowMs);
   const capAsset = wallet?.cap ?? (receipts && receipts[0] ? { value: "0", assetCode: receipts[0].debit.assetCode, assetScale: receipts[0].debit.assetScale } : null);
   const week = weekBars(receipts ?? [], nowMs, capAsset?.assetCode ?? "USD", capAsset?.assetScale ?? 2);

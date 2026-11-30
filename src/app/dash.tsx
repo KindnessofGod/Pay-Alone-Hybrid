@@ -267,6 +267,7 @@ export function HybridStrip({ strip, onRestore }: { strip: Strip; onRestore?: ()
       <ul>
         {row(strip.voice)}
         {strip.voice.where === "cloud" ? row(strip.money) : null}
+        {row(strip.scam)}
       </ul>
       {strip.offer && onRestore && (
         <button type="button" className="hy-back" onClick={onRestore}>Back online. Use Gemini Live</button>
