@@ -6,6 +6,7 @@
 import { speakPlain, sameAsset, type Amount } from "../money";
 import { mondayStartMs } from "../ui/summary";
 import { spokenSecret } from "./tripwire";
+import { isPlainPaymentCommand } from "./scamcheck";
 import { orAfter } from "./timeout";
 import type { Contact } from "./crosscheck";
 
@@ -20,6 +21,7 @@ export interface MoneyReceipt {
 
 export const MONEY_QA_MS = 2_500;
 const NOT_THIS_WEEK = /\b(last week|last month|this month|month|year|today|yesterday|last year)\b/i;
+const MONEYISH = /\b(spen[dt]|spending|paid|pay|receipts?|payments?|week|last|latest|did|have i|how much|money|sent)\b/i;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Plain rules. A payment command ("send 2000 naira to Tunde") is never a money question. */
@@ -66,7 +68,8 @@ export type MoneyReading = { intent: MoneyIntent; source: "on_device" | "rules" 
 export async function moneyIntent(said: string, d: MoneyDeps): Promise<MoneyReading> {
   if (spokenSecret(said).tripped) return { intent: { kind: "none" }, source: "rules" }; // no model sees it
   const rules = moneyRules(said, d.contacts);
-  if (!d.deviceAvailable || d.onDeviceBusy?.()) return { intent: rules, source: "rules" };
+  // Nano is asked only about sentences that could be a history question: it is one slow call we do not spend on payments or small talk.
+  if (!d.deviceAvailable || d.onDeviceBusy?.() || (rules.kind === "none" && (isPlainPaymentCommand(said) || !MONEYISH.test(said)))) return { intent: rules, source: "rules" };
   const raw = await orAfter<string | null>(d.onDevice(moneyPrompt(said, d.contacts)), d.timeoutMs ?? MONEY_QA_MS, null);
   const nano = raw === null ? null : parseMoneyAnswer(raw, d.contacts);
   if (!nano) return { intent: rules, source: "rules" };

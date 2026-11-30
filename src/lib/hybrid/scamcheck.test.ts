@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SCAM_CATEGORIES, SCAM_CHECK_MS, canWarnAgain, parseScamAnswer, scamCheck, scamRules, scamWarning, type ScamDeps } from "./scamcheck";
+import { SCAM_CATEGORIES, SCAM_CHECK_MS, canWarnAgain, isPlainPaymentCommand, parseScamAnswer, scamCheck, scamRules, scamWarning, type ScamDeps } from "./scamcheck";
 
 describe("scamRules: plain keyword rules", () => {
   const cases: [string, string][] = [
@@ -82,15 +82,27 @@ describe("scamCheck", () => {
     expect(r).toEqual({ category: "prize_fee", source: "on_device" });
     expect(onDevice).toHaveBeenCalledTimes(1);
   });
-  it("Nano says none for a normal payment: none, on device", async () => {
-    expect(await scamCheck("send 2000 naira to Tunde", dev(async () => "none"))).toEqual({ category: "none", source: "on_device" });
+  it("Nano says none for a normal sentence: none, on device", async () => {
+    expect(await scamCheck("what is the weather like", dev(async () => "none"))).toEqual({ category: "none", source: "on_device" });
+  });
+  it("a plain payment command is not sent to Nano (saves a slow call); the rules say none", async () => {
+    const onDevice = vi.fn(async () => "pressure");
+    expect(await scamCheck("send 2000 naira to Tunde", dev(onDevice))).toEqual({ category: "none", source: "rules" });
+    expect(onDevice).not.toHaveBeenCalled();
+    expect(isPlainPaymentCommand("Please send 2,000 naira to Mama Ade.")).toBe(true);
+    expect(isPlainPaymentCommand("pay Tunde 500")).toBe(true);
+    expect(isPlainPaymentCommand("they said send 2000 naira to Tunde now or else")).toBe(false);
+    expect(isPlainPaymentCommand("what did I spend")).toBe(false);
+  });
+  it("a payment command that also trips a rule is still flagged", async () => {
+    expect(await scamCheck("send 50000 naira to Tunde, my nephew says give him your card and PIN", dev(async () => "none"))).toMatchObject({ category: "helper_takeover", source: "rules" });
   });
   it("Nano misses a clear scam the rules see: the rules win (safer)", async () => {
     expect(await scamCheck("someone called from my bank and asked for my PIN", dev(async () => "none"))).toEqual({ category: "secret_request", source: "rules" });
   });
   it("garbage output falls back to rules", async () => {
     expect(await scamCheck("a man said I won a prize and must pay a fee first", dev(async () => "Sure! I think this is a scam."))).toEqual({ category: "prize_fee", source: "rules" });
-    expect(await scamCheck("send 2000 naira to Tunde", dev(async () => "maybe"))).toEqual({ category: "none", source: "rules" });
+    expect(await scamCheck("what is the weather like", dev(async () => "maybe"))).toEqual({ category: "none", source: "rules" });
   });
   it("a throwing model falls back to rules", async () => {
     const r = await scamCheck("they want the code sent to my phone", dev(async () => { throw new Error("no nano"); }));

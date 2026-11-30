@@ -45,8 +45,14 @@ describe("moneyIntent", () => {
     expect(await moneyIntent("did the money reach tunde", dev(async () => "paid_person:c2"))).toEqual({ intent: { kind: "paid_person", contactId: "c2" }, source: "on_device" });
   });
   it("Nano says none: none, unless the rules read a clear question", async () => {
-    expect(await moneyIntent("send 2000 naira to Tunde", dev(async () => "none"))).toEqual({ intent: { kind: "none" }, source: "on_device" });
+    expect(await moneyIntent("what is my money doing", dev(async () => "none"))).toEqual({ intent: { kind: "none" }, source: "on_device" });
     expect(await moneyIntent("what did I spend this week", dev(async () => "none"))).toEqual({ intent: { kind: "spent_week" }, source: "rules" });
+  });
+  it("a payment command, or a sentence with no money words, skips Nano", async () => {
+    const onDevice = vi.fn(async () => "spent_week");
+    expect(await moneyIntent("send 2000 naira to Tunde", dev(onDevice))).toEqual({ intent: { kind: "none" }, source: "rules" });
+    expect(await moneyIntent("good morning", dev(onDevice))).toEqual({ intent: { kind: "none" }, source: "rules" });
+    expect(onDevice).not.toHaveBeenCalled();
   });
   it("garbage, a throw, a timeout, unavailable or busy: rules", async () => {
     expect(await moneyIntent("did I pay Tunde", dev(async () => "I think they paid"))).toEqual({ intent: { kind: "paid_person", contactId: "c2" }, source: "rules" });
@@ -59,7 +65,7 @@ describe("moneyIntent", () => {
   });
   it("the prompt lists saved contact ids and names, and asks for one answer", async () => {
     const onDevice = vi.fn(async () => "none");
-    await moneyIntent("hello", dev(onDevice));
+    await moneyIntent("how much money went out lately", dev(onDevice));
     const p = (onDevice.mock.calls[0] as unknown as [string])[0];
     expect(p).toContain("c2");
     expect(p).toContain("Tunde");

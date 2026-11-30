@@ -65,6 +65,11 @@ export function parseScamAnswer(raw: string): ScamCategory | null {
   return (SCAM_CATEGORIES as readonly string[]).includes(w) ? (w as ScamCategory) : null;
 }
 
+/** "send 2000 naira to Tunde", "pay Tunde 500": a short payment command. Plain code reads these fully elsewhere. */
+export function isPlainPaymentCommand(text: string): boolean {
+  return /^\s*(?:please\s+)?(?:send|pay|transfer|give|abeg)\s+(?:[\d,.₦]+\s*(?:k|naira|thousand)?\s+(?:naira\s+)?to\s+[\p{L} .'-]{1,40}|[\p{L} .'-]{1,40}?\s+[\d,.₦]+\s*(?:k|naira|thousand)?)\s*[.!]?\s*$/iu.test(text.normalize("NFKC"));
+}
+
 export function scamPrompt(said: string): string {
   return (
     "You protect an elderly or blind person who uses a payment app. Read the sentence and decide if it describes a scam situation. " +
@@ -88,7 +93,7 @@ export interface ScamDeps {
 export async function scamCheck(said: string, d: ScamDeps): Promise<ScamResult> {
   if (spokenSecret(said).tripped) return { category: "none", source: "rules" }; // the existing tripwire handles it; no model sees it
   const rules = scamRules(said);
-  if (!d.deviceAvailable || d.onDeviceBusy?.()) return { category: rules, source: "rules" };
+  if (!d.deviceAvailable || d.onDeviceBusy?.() || (rules === "none" && isPlainPaymentCommand(said))) return { category: rules, source: "rules" };
   const raw = await orAfter<string | null>(d.onDevice(scamPrompt(said)), d.timeoutMs ?? SCAM_CHECK_MS, null);
   const nano = raw === null ? null : parseScamAnswer(raw);
   if (nano === null) return { category: rules, source: "rules" };
