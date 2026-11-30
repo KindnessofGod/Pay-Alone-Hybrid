@@ -59,6 +59,7 @@ const STEP_EVENTS: Record<string, { fields?: Record<string, Check>; optional?: R
   offline_queued: {}, // a payment asked for offline was kept for when the connection returns (no content)
   live_interrupted: {}, // Live cut its own speech short (it heard something, or Ctrl)
   hush: {}, // Ctrl pressed: the app stopped talking
+  pin_refocus: { fields: { from: word } }, // a key meant for the PIN box was pressed with focus elsewhere (the element's tag name, never the key)
   mic_reopened: {}, // the microphone had been left closed with no card open and the app reopened it
   audio_gap: { fields: { count: int(1000) } }, // the model's voice ran dry this many times since the last report
   client_error: { outcome: "fail", fields: { where: word, code: word } },

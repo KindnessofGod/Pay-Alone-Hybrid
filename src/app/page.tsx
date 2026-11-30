@@ -1065,6 +1065,10 @@ export default function Home() {
         setSetupOn(false);
         live.resume(); // the microphone and the voice come back: the app listens again
         setHistoryKey((k) => k + 1); // a fingerprint may have been added: ask the server again
+        // Never silent after setup: say what to do next.
+        const next = langRef.current === "en" ? GUIDE.afterSetup : stringsFor(langRef.current).greetBack;
+        addTurn("app", next);
+        void speak(next).catch(() => undefined);
       }}
     />
   ) : null;

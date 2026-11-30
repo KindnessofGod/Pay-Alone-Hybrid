@@ -8,7 +8,8 @@ import { api } from "@/lib/firebase/client";
 import { stopListening } from "@/lib/hybrid/listen";
 import { stringsFor, type LangCode } from "@/lib/hybrid/languages";
 import { approvalMessage } from "@/lib/ui/messages";
-import { PIN_COUNT_DELAY_MS } from "@/lib/ui/pinpad";
+import { PIN_COUNT_DELAY_MS, pinKey, pinPress } from "@/lib/ui/pinpad";
+import { reportEvent } from "@/lib/firebase/client";
 import { isSkip, passkeyFailure, setupNext, startKey, type SetupEvent, type SetupStep } from "@/lib/ui/voiceflow";
 import { endCloseMs, GUIDE, WAITS, whenSlow, withKeys } from "@/lib/ui/guide";
 import { SetupView } from "./ui";
@@ -52,6 +53,13 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => () => clearTimeout(closeTimer.current), []);
+  const closed = useRef(false);
+  const closeOnce = () => {
+    if (closed.current) return;
+    closed.current = true;
+    clearTimeout(closeTimer.current);
+    onCloseRef.current();
+  };
   const go = async (ev: SetupEvent) => {
     const n = setupNext(stepRef.current, ev);
     setStep(n.step);
@@ -93,7 +101,7 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
     // Nobody should have to find the Done button: Enter closes now, and it closes by itself shortly after the words.
     if (stepRef.current === "done") {
       clearTimeout(closeTimer.current);
-      closeTimer.current = setTimeout(() => onCloseRef.current(), endCloseMs("error"));
+      closeTimer.current = setTimeout(closeOnce, endCloseMs("error"));
     }
   }
 
@@ -127,14 +135,34 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (step === "done" && e.key === "Enter") {
         e.preventDefault();
-        clearTimeout(closeTimer.current);
-        onCloseRef.current();
+        closeOnce();
       } else if (step === "passkey" && e.key === "Escape") void skip();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  // Keys meant for the PIN still reach it when focus has wandered off the box; Enter on nothing in particular sends it.
+  const submitRef = useRef<() => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const a = document.activeElement as HTMLElement | null;
+      const box = inputBox.current;
+      const st = stepRef.current;
+      const onControl = Boolean(a) && a !== document.body && /^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(a?.tagName ?? "");
+      const r = pinKey(e.key, { typing: Boolean(box) && (st === "pin" || st === "confirm"), inPin: a === box, onControl });
+      if (!r) return;
+      e.preventDefault();
+      reportEvent({ event: "pin_refocus", from: (a?.tagName ?? "none").toLowerCase() });
+      box?.focus();
+      if (r === "digit") setPin((p) => pinPress(p, e.key));
+      else if (r === "back") setPin((p) => pinPress(p, "back"));
+      else void submitRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // "Press any key": the browser wanted a fresh key press before it would show the fingerprint prompt.
   useEffect(() => {
@@ -191,6 +219,7 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
     await registerPasskey(true);
   }
 
+  submitRef.current = submit;
   const count = pin.length === 0 ? "" : `${S.digits(pin.length)}`;
   return (
     <SetupView
@@ -202,7 +231,7 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
       onSubmit={() => void submit()}
       onFingerprint={() => void registerPasskey(false)}
       onSkip={() => void skip()}
-      onFinish={() => onClose()}
+      onFinish={closeOnce}
       inputRef={inputBox}
     />
   );
