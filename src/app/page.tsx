@@ -38,6 +38,7 @@ import type { SpeakExactResult } from "@/lib/hybrid/live";
 import { useLive } from "./useLive";
 import { runDeviceCheck, type DeviceCheckResult } from "@/lib/hybrid/nanocheck";
 import { initialHandoff, stepHandoff, type HandoffEvent } from "@/lib/hybrid/handoff";
+import { createOfflineQueue, queuedSay, RESUME_SAY } from "@/lib/hybrid/offlinequeue";
 import { hybridStrip } from "@/lib/hybrid/strip";
 import { canWarnAgain, scamCheck, scamWarning, type ScamResult } from "@/lib/hybrid/scamcheck";
 import { moneyAnswer, moneyIntent, type MoneyReceipt } from "@/lib/hybrid/moneyqa";
@@ -223,6 +224,7 @@ export default function Home() {
   const [hand, setHand] = useState(initialHandoff);
   const handRef = useRef(hand);
   const dispatchHand = useRef<(e: HandoffEvent) => void>(() => undefined);
+  const offlineQ = useRef(createOfflineQueue<{ payeeId: string; amountMinor: string; shopRequestId?: string; reference?: string }>());
   const liveSettings = useRef<{ policy: Policy; limitMinor: string; nano: string }>({ policy, limitMinor, nano });
   liveSettings.current = { policy, limitMinor, nano };
   // On-device scam check (scamcheck.ts) and offline money questions (moneyqa.ts). Gemini Nano on this device, or plain rules.
@@ -323,6 +325,15 @@ export default function Home() {
     setHand(r.state);
     if (r.log) reportEvent({ event: "handoff", to: r.log.to, reason: r.log.reason }); // fixed words only
     if (!begunRef.current) return;
+    const saved = e.type === "online" ? offlineQ.current.take() : null;
+    if (saved) {
+      // Back online with a payment the person asked for offline: the normal card (wallet quote, read-back, approval).
+      addTurn("app", RESUME_SAY);
+      void speak(RESUME_SAY)
+        .catch(() => undefined)
+        .then(() => setApproving({ ...saved, key: Date.now() }));
+      return;
+    }
     if (r.say) {
       addTurn("app", r.say);
       void speak(r.say).catch(() => undefined);
@@ -517,6 +528,15 @@ export default function Home() {
       dialog.current = o.state;
       addTurn("you", r.kind === "secret_spoken" ? "(deleted)" : said);
       if (o.then === "approve" && o.approve) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          // Offline: the wallet cannot quote or pay. Keep the request; it comes back as a normal card when online.
+          offlineQ.current.put(o.approve);
+          reportEvent({ event: "offline_queued" });
+          const t = queuedSay(CONTACTS.find((c) => c.id === o.approve!.payeeId)?.name ?? "that person");
+          addTurn("app", t);
+          await speak(t).catch(() => undefined);
+          return via === "voice" && my === seq.current;
+        }
         setApproving({ ...o.approve, key: Date.now() });
         return false;
       }

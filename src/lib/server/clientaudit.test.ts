@@ -391,3 +391,9 @@ describe("live_interrupted", () => {
     expect(validateClientEvent({ event: "live_interrupted", text: "x" })).toEqual({ event: "live_interrupted", fields: { outcome: "ok" } });
   });
 });
+
+describe("offline_queued", () => {
+  it("has no fields", () => {
+    expect(validateClientEvent({ event: "offline_queued", text: "x" })).toEqual({ event: "offline_queued", fields: { outcome: "ok" } });
+  });
+});
