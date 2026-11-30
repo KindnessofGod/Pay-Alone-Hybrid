@@ -6,7 +6,7 @@ import { api, reportEvent } from "@/lib/firebase/client";
 import { yesNo } from "@/lib/hybrid/confirm";
 import { stopListening } from "@/lib/hybrid/listen";
 import { amountSpoken, stringsFor, type LangCode } from "@/lib/hybrid/languages";
-import { passkeyFailure, readBackFor, startKey } from "@/lib/ui/voiceflow";
+import { paidCardCloseMs, passkeyFailure, readBackFor, startKey } from "@/lib/ui/voiceflow";
 import { spokenSecret } from "@/lib/hybrid/tripwire";
 import { FINGERPRINT_FAILED, FINGERPRINT_OFFER, fingerprintAvailable, fingerprintRequest } from "@/lib/ui/fingerprint";
 import { formatAmount, nairaOf, type Amount } from "@/lib/money";
@@ -56,6 +56,16 @@ function alreadyDeclined(): boolean {
 }
 
 export default function Approve({ payeeId, amountMinor, shopRequestId, reference, speak, listen, onClose, onPaid, lang = "en", strip }: Props) {
+  // Nobody should have to find a "Done" button: the receipt card closes by itself after it was spoken.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+  const autoClose = (askingQuestion: boolean) => {
+    const ms = paidCardCloseMs(askingQuestion);
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => onCloseRef.current("paid"), ms);
+  };
   const S = stringsFor(lang);
   const [phase, setPhaseState] = useState<Phase>("starting");
   const phaseRef = useRef<Phase>("starting"); // the async steps below read the newest phase, not the one from when they started
@@ -239,7 +249,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       if (!hasPasskey && fingerprintAvailable() && !alreadyDeclined()) {
         setOffer(true);
         await speak(FINGERPRINT_OFFER);
-      }
+        autoClose(true);
+      } else autoClose(false);
       return;
     }
     if (r.challenge) {
@@ -295,7 +306,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       setSpokenReceipt(said);
       onPaid?.();
       setPhase("done");
-      return void tell(said, [r.receipt.payeeName]);
+      await tell(said, [r.receipt.payeeName]);
+      return autoClose(false);
     }
     if (r.challenge) {
       req.current = { ...cur, challenge: r.challenge };
@@ -323,16 +335,19 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       response = await startRegistration({ optionsJSON: o.options as Parameters<typeof startRegistration>[0]["optionsJSON"] });
     } catch {
       setPhase("done");
-      return void tell("Fingerprint was not added. Nothing was changed. You can still use your PIN.");
+      await tell("Fingerprint was not added. Nothing was changed. You can still use your PIN.");
+      return autoClose(false);
     }
     const r = await call("/api/passkey/register", { response });
     setPhase("done");
     setHasPasskey(r.ok);
     await tell(r.ok ? "Done. Next time you can approve with your fingerprint." : approvalMessage({ ok: false, reason: r.reason ?? "unknown" }));
+    autoClose(false);
   }
 
   async function declineOffer() {
     setOffer(false);
+    autoClose(false);
     try {
       window.localStorage.setItem("pay_alone_fp_offer_declined", "1");
     } catch {
@@ -411,7 +426,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
           <div className="pay">
             <p className="msg">{FINGERPRINT_OFFER}</p>
             <div className="stack">
-              <button type="button" className="btn primary" onClick={() => (setOffer(false), setPhase("offer_pin"), void tell("Type your PIN to add your fingerprint."))}>
+              <button type="button" className="btn primary" autoFocus onClick={() => (clearTimeout(closeTimer.current), setOffer(false), setPhase("offer_pin"), void tell("Type your PIN to add your fingerprint."))}>
                 <FingerprintIcon /> Yes, add fingerprint
               </button>
               <button type="button" className="btn ghost" onClick={() => void declineOffer()}>

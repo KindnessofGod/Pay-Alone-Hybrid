@@ -2,7 +2,7 @@
 // checks the signature (passkey.ts) and decides.
 export const FINGERPRINT_PROMPT = "To approve, touch your fingerprint sensor, or type your PIN.";
 export const FINGERPRINT_FAILED = "Fingerprint did not work. You can try again or type your PIN.";
-export const FINGERPRINT_OFFER = "Want to approve with your fingerprint next time?";
+export const FINGERPRINT_OFFER = "Want to approve with your fingerprint next time? Press Enter for yes, or wait to skip.";
 
 /** Same bytes as approvalChallengeForDevice on the server (UTF-8, base64url), without needing Node's Buffer. */
 export function textToBase64url(text: string): string {

@@ -71,3 +71,9 @@ export function setupNext(step: SetupStep, ev: SetupEvent): { step: SetupStep; s
 export function hushKey(e: { key: string; repeat: boolean }): boolean {
   return e.key === "Control" && !e.repeat;
 }
+
+/** After a payment the receipt card closes by itself this long after the receipt was spoken (the app then listens again).
+ *  Longer while it asks something (the add-a-fingerprint offer: Enter says yes), then it closes anyway. */
+export function paidCardCloseMs(askingQuestion: boolean): number {
+  return askingQuestion ? 8000 : 1500;
+}
