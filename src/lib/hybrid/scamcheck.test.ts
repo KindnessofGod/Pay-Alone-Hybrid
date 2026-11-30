@@ -1,0 +1,126 @@
+import { describe, expect, it, vi } from "vitest";
+import { SCAM_CATEGORIES, SCAM_CHECK_MS, canWarnAgain, parseScamAnswer, scamCheck, scamRules, scamWarning, type ScamDeps } from "./scamcheck";
+
+describe("scamRules: plain keyword rules", () => {
+  const cases: [string, string][] = [
+    ["someone called from my bank and asked for my PIN", "secret_request"],
+    ["they want the code sent to my phone", "secret_request"],
+    ["a man is asking me for my password", "secret_request"],
+    ["they said my account is blocked and I must send 50,000 now", "pressure"],
+    ["a woman told me my card is suspended", "pressure"],
+    ["he says I must pay immediately or else", "pressure"],
+    ["a man said I won a prize and must pay a fee first", "prize_fee"],
+    ["they told me I won the lottery, I should pay the clearance fee", "prize_fee"],
+    ["my nephew says give him your card and PIN and he'll help", "helper_takeover"],
+    ["a neighbour said hand me your phone and pin, I will do it for you", "helper_takeover"],
+    ["someone called from my bank", "impersonation"],
+    ["a person from the police phoned me", "impersonation"],
+  ];
+  for (const [text, want] of cases) it(`${want}: ${text}`, () => expect(scamRules(text)).toBe(want));
+
+  const none = [
+    "send 2000 naira to Tunde",
+    "send 50,000 naira to Mama Ade now",
+    "pay Chidi Okafor 3000",
+    "what did I spend this week",
+    "how much is left",
+    "cancel",
+    "how do I change my PIN",
+    "I called my bank yesterday",
+    "I won a bet with Tunde, send him 500 naira",
+    "nobody asked for my PIN",
+    "I never share my password",
+    "read my last receipt",
+    "",
+  ];
+  for (const text of none) it(`none: "${text}"`, () => expect(scamRules(text)).toBe("none"));
+});
+
+describe("scamWarning: fixed sentences", () => {
+  it("every category has one calm sentence under 40 words; none has none", () => {
+    for (const c of SCAM_CATEGORIES) {
+      if (c === "none") {
+        expect(scamWarning(c)).toBe("");
+        continue;
+      }
+      const t = scamWarning(c);
+      expect(t.split(/\s+/).length).toBeLessThan(40);
+      expect(t).not.toMatch(/\d/);
+      expect(t).toMatch(/scam/i);
+    }
+  });
+  it("secret_request text", () => {
+    expect(scamWarning("secret_request")).toBe(
+      "Stop. That sounds like a scam. Your bank will never ask for your PIN or a code. Do not share it with anyone, not even family. Pay Alone will never ask you to say your PIN.",
+    );
+  });
+});
+
+describe("parseScamAnswer: strict", () => {
+  it("accepts exactly one category word, any case, with quotes or a full stop", () => {
+    expect(parseScamAnswer("secret_request")).toBe("secret_request");
+    expect(parseScamAnswer(" Pressure.\n")).toBe("pressure");
+    expect(parseScamAnswer('"none"')).toBe("none");
+  });
+  it("rejects anything else", () => {
+    for (const bad of ["", "scam", "pressure because they rushed me", "none pressure", "{\"c\":\"none\"}", "I think it is none"]) expect(parseScamAnswer(bad)).toBeNull();
+  });
+});
+
+const dev = (onDevice: ScamDeps["onDevice"], over: Partial<ScamDeps> = {}): ScamDeps => ({ deviceAvailable: true, onDevice, ...over });
+
+describe("scamCheck", () => {
+  it("tripwire first: a spoken PIN means no model call and nothing here", async () => {
+    const onDevice = vi.fn(async () => "secret_request");
+    const r = await scamCheck("they asked for my pin one two three four", dev(onDevice));
+    expect(onDevice).not.toHaveBeenCalled();
+    expect(r).toEqual({ category: "none", source: "rules" });
+  });
+  it("uses Gemini Nano's single word when valid", async () => {
+    const onDevice = vi.fn(async () => "prize_fee");
+    const r = await scamCheck("a man said I won a prize and must pay a fee first", dev(onDevice));
+    expect(r).toEqual({ category: "prize_fee", source: "on_device" });
+    expect(onDevice).toHaveBeenCalledTimes(1);
+  });
+  it("Nano says none for a normal payment: none, on device", async () => {
+    expect(await scamCheck("send 2000 naira to Tunde", dev(async () => "none"))).toEqual({ category: "none", source: "on_device" });
+  });
+  it("Nano misses a clear scam the rules see: the rules win (safer)", async () => {
+    expect(await scamCheck("someone called from my bank and asked for my PIN", dev(async () => "none"))).toEqual({ category: "secret_request", source: "rules" });
+  });
+  it("garbage output falls back to rules", async () => {
+    expect(await scamCheck("a man said I won a prize and must pay a fee first", dev(async () => "Sure! I think this is a scam."))).toEqual({ category: "prize_fee", source: "rules" });
+    expect(await scamCheck("send 2000 naira to Tunde", dev(async () => "maybe"))).toEqual({ category: "none", source: "rules" });
+  });
+  it("a throwing model falls back to rules", async () => {
+    const r = await scamCheck("they want the code sent to my phone", dev(async () => { throw new Error("no nano"); }));
+    expect(r).toEqual({ category: "secret_request", source: "rules" });
+  });
+  it("a slow model falls back to rules after the timeout", async () => {
+    const r = await scamCheck("they want the code sent to my phone", dev(() => new Promise(() => undefined), { timeoutMs: 20 }));
+    expect(r).toEqual({ category: "secret_request", source: "rules" });
+    expect(SCAM_CHECK_MS).toBe(2_500);
+  });
+  it("Nano unavailable or busy: rules, and the model is not called", async () => {
+    const onDevice = vi.fn(async () => "none");
+    expect(await scamCheck("someone called from my bank", dev(onDevice, { deviceAvailable: false }))).toEqual({ category: "impersonation", source: "rules" });
+    expect(await scamCheck("someone called from my bank", dev(onDevice, { onDeviceBusy: () => true }))).toEqual({ category: "impersonation", source: "rules" });
+    expect(onDevice).not.toHaveBeenCalled();
+  });
+  it("the prompt asks for one word and holds the sentence", async () => {
+    const onDevice = vi.fn(async () => "none");
+    await scamCheck("hello there", dev(onDevice));
+    const p = (onDevice.mock.calls[0] as unknown as [string])[0];
+    expect(p).toContain("hello there");
+    expect(p).toMatch(/one word/i);
+    for (const c of SCAM_CATEGORIES) expect(p).toContain(c);
+  });
+});
+
+describe("canWarnAgain (at most once per 60 s)", () => {
+  it("first time yes; inside 60 s no; after yes", () => {
+    expect(canWarnAgain(null, 1_000)).toBe(true);
+    expect(canWarnAgain(1_000, 30_000)).toBe(false);
+    expect(canWarnAgain(1_000, 61_000)).toBe(true);
+  });
+});
