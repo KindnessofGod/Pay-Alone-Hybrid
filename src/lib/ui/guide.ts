@@ -27,6 +27,7 @@ export const GUIDE = {
   sheetSettings: "Voice and settings. Press Escape to close.",
   sheetHistory: "Your payments. Press Escape to close.",
   pinWaiting: "I'm waiting for your PIN. Type it on the keys, then press Enter. Or press Escape to cancel.",
+  helloOpen: "A Windows Hello window is open now. Touch your fingerprint reader, or type your Windows PIN in that window. Press Escape to skip.",
   afterSetup: "You're ready. Say who you want to pay and how much, or ask what you can do.",
   micDenied: "I could not use the microphone. Type in the box instead, or allow the microphone in your browser and reload.",
 } as const;
@@ -42,6 +43,8 @@ export const WAITS = {
 export const SLOW_MS = 3000;
 /** Listening and hearing nothing this long: Live says what it can do, once. */
 export const REPROMPT_MS = 15000;
+/** The device's fingerprint window (Windows Hello) gets this long; then it is closed and setup carries on without it. */
+export const HELLO_TIMEOUT_MS = 30000;
 
 /** Add the keys to a line (a server or fixed sentence) unless it already names one. */
 export function withKeys(line: string, keys: string): string {

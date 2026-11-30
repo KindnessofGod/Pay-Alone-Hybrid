@@ -418,6 +418,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
   // Keys meant for the PIN still reach it when focus has wandered off the box (to the page, a button or the chat box):
   // digits never land anywhere else, and Enter sends the PIN. Nobody has to find the box again by sight.
   const submitRef = useRef<() => Promise<void>>(async () => undefined);
+  const lastEnter = useRef(-10000);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const ph = phaseRef.current;
@@ -425,6 +426,15 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       const box = pinBox.current;
       const typingNow = Boolean(box) && (ph === "set_pin" || ph === "confirm_pin" || ph === "pin" || ph === "offer_pin");
       const onControl = Boolean(a) && a !== document.body && /^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(a?.tagName ?? "");
+      // Enter in the PIN box sends it ourselves (not left to the browser's form handling, which failed on one laptop).
+      if (e.key === "Enter" && typingNow && a === box) {
+        e.preventDefault();
+        const now = performance.now();
+        if (now - lastEnter.current < 800) return;
+        lastEnter.current = now;
+        reportEvent({ event: "pin_enter", where: "approve" });
+        return void submitRef.current();
+      }
       const r = pinKey(e.key, { typing: typingNow, inPin: a === box, onControl });
       if (!r) return;
       e.preventDefault();
@@ -434,8 +444,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       else if (r === "back") setPin((p) => pinPress(p, "back"));
       else void submitRef.current();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   // The keypad speaks how MANY digits are typed, never which. One short phrase, after a short pause in typing.
