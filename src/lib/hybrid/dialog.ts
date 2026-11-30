@@ -221,7 +221,7 @@ export function next(state: DialogState, u: Understood, input: DialogContext): D
 /** Nothing was heard. The first time, ask again; the second time, wait for the button. */
 export function silence(state: DialogState): DialogOut {
   const silent = state.silent + 1;
-  if (silent >= 2) return { state: { ...state, silent: 0 }, say: "I'll wait. Press the button when you're ready.", then: "idle" };
+  if (silent >= 2) return { state: { ...state, silent: 0 }, say: "I'll wait. Press the space bar when you're ready.", then: "idle" };
   return { state: { ...state, silent }, say: "I didn't hear anything. Please say it again, or type it in the box.", then: "listen" };
 }
 

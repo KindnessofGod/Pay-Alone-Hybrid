@@ -2,7 +2,7 @@
 // "My receipts and activity": what the server saved, so a payment can be proven after a page reset.
 // Loads on its own after a payment and when a Firebase session already exists (never signs a new
 // visitor in just to look).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, firebaseConfigured, reportEvent } from "@/lib/firebase/client";
 import { bigAmount } from "@/lib/ui/amountview";
 import { ReceiptRow } from "./ui";
@@ -49,11 +49,21 @@ export function useHistory(refreshKey: number): HistoryState {
 export default function History({ h, speak }: { h: HistoryState; speak: (t: string) => Promise<void> }) {
   const { data, note, busy, load } = h;
   const last = data?.receipts[0];
+  // After the person asked for the list, say what came back (an error or an empty list is not silent).
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!asked.current || busy) return;
+    const t = note ? `${note} Press Enter on the receipts button to try again.` : data && data.receipts.length === 0 ? "You have no saved receipts yet." : "";
+    if (t) {
+      asked.current = false;
+      void speak(t).catch(() => undefined);
+    }
+  }, [busy, note, data, speak]);
   return (
     <section aria-labelledby="history-h" className="chat history">
       <h2 id="history-h" className="h3">Recent receipts</h2>
       <div className="row2">
-        <button type="button" className="btn ghost small" onClick={() => void load(true)} disabled={busy}>
+        <button type="button" className="btn ghost small" onClick={() => ((asked.current = true), void load(true))} disabled={busy}>
           {data ? "Refresh" : "Show my receipts and activity"}
         </button>
         <button type="button" className="btn ghost small" disabled={!last} onClick={() => (reportEvent({ event: "read_receipt" }), void speak(last ? receiptSentence(last) : "").catch(() => undefined))}>

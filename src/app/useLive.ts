@@ -22,10 +22,10 @@ export type LiveHandlers = Pick<LiveDeps, "contacts" | "limitMinor" | "present" 
 };
 
 const SAY: Record<string, string> = {
-  mic_denied: "I could not use the microphone, so the live voice is off. You can type, or use the normal button.",
-  quota: "The live voice has reached its limit for now. I will use the normal voice instead.",
-  unavailable: "The live voice is not available right now. I will use the normal voice instead.",
-  other: "The live voice stopped working. I will use the normal voice instead.",
+  mic_denied: "I could not use the microphone, so the live voice is off. Type in the box, or allow the microphone in your browser and reload the page.",
+  quota: "The live voice has reached its limit for now. I will use the normal voice instead. Press the space bar and say who to pay, or type in the box.",
+  unavailable: "The live voice is not available right now. I will use the normal voice instead. Press the space bar and say who to pay, or type in the box.",
+  other: "The live voice stopped working. I will use the normal voice instead. Press the space bar and say who to pay, or type in the box.",
 };
 
 export function useLive(handlers: LiveHandlers) {

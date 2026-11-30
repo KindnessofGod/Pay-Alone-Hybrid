@@ -3,7 +3,7 @@
 // voice). When the network is back it offers Live again; Live only restarts on the person's own tap (the browser
 // needs a gesture for sound). Pure: no timers, no DOM. The log carries fixed words only, never content.
 export const OFFLINE_SAY =
-  "You're offline. Gemini Nano is now running on this laptop. I can still answer questions about your payments, warn you about scams, and get a payment ready to send when you're back online.";
+  "You're offline. Gemini Nano is now running on this laptop. I can still answer questions about your payments, warn you about scams, and get a payment ready to send when you're back online. Say what you need, or type it in the box.";
 export const BACK_ONLINE_SAY = "Back online. Press the space bar to use the online voice again.";
 
 export type HandoffState = { mode: "cloud" | "device"; online: boolean; offer: boolean };

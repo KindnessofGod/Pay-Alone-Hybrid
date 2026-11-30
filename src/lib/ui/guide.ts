@@ -6,7 +6,6 @@ export const GUIDE = {
   setupConfirm: "Type it again to confirm, then press Enter.",
   setupPasskey: "Now let's add your fingerprint or Windows Hello. Press Enter to add it now, or press Escape to skip. You can also say skip.",
   setupDone: "You're set. Press Enter to start paying.",
-  setupSaveFailed: "I could not save your PIN. Nothing was changed. Type a 4 digit PIN, then press Enter.",
   approveFingerprint: "To approve, use your fingerprint or Windows Hello now. Or say cancel, or press Escape.",
   setPin: "First, choose a PIN of 4 to 6 digits. Type it on the keys, then press Enter. Never say it out loud.",
   confirmPin: "Type the same PIN again, then press Enter.",

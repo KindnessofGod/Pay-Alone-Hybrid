@@ -8,6 +8,7 @@ import { stopListening } from "@/lib/hybrid/listen";
 import { FINGERPRINT_FAILED, fingerprintAvailable, fingerprintRequest } from "@/lib/ui/fingerprint";
 import { passkeyFailure } from "@/lib/ui/voiceflow";
 import { approvalMessage } from "@/lib/ui/messages";
+import { endCloseMs, GUIDE, WAITS, whenSlow, withKeys } from "@/lib/ui/guide";
 import { pinAnnouncement, pinPress } from "@/lib/ui/pinpad";
 import { limitDoneLine, limitShown } from "@/lib/hybrid/limitview";
 import type { Amount } from "@/lib/money";
@@ -37,6 +38,15 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
   const cancelled = useRef(false);
   const started = useRef(false);
   const pinBox = useRef<HTMLInputElement>(null);
+  // "Done" is never waited for: an end state closes itself after it was spoken, and Enter or Escape closes it at once.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+  const closeSoon = (outcome: "saved" | "stopped", kind: "info" | "error") => {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => onCloseRef.current(outcome), endCloseMs(kind));
+  };
 
   async function call<T = Record<string, unknown>>(path: string, body: unknown): Promise<T & { ok: boolean; reason?: string }> {
     try {
@@ -55,16 +65,19 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
     setWaitingFp(false);
     setPhase("pin");
     pinBox.current?.focus();
-    await tell("Type your PIN on the keys. Never say it out loud.");
+    await tell(GUIDE.limitPin);
     pinBox.current?.focus();
   }
 
   async function begin() {
+    const slow = whenSlow(() => void speak(WAITS.wallet).catch(() => undefined));
     const r = await call<{ requestId: string; challenge: string; readBack: string; hasPasskey?: boolean; limit: Amount; nairaKobo: string }>("/api/limit/start", { nairaKobo });
+    slow();
     if (!r.ok) {
       setPhase("stopped");
       reportEvent({ event: "approve_action", action: "pin", outcome: "fail", ms: 0 });
-      return void (await tell(approvalMessage({ ok: false, reason: r.reason ?? "unknown" })));
+      await tell(withKeys(approvalMessage({ ok: false, reason: r.reason ?? "unknown" }), GUIDE.goBack));
+      return void closeSoon("stopped", "error");
     }
     req.current = { requestId: r.requestId, challenge: r.challenge };
     setShown({ limit: r.limit, nairaKobo: r.nairaKobo });
@@ -72,7 +85,8 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
     const fp = Boolean(r.hasPasskey) && fingerprintAvailable();
     if (fp) {
       setWaitingFp(true);
-      await Promise.all([tell(r.readBack), approveWithFingerprint()]);
+      // The read-back, then what to do; the device's prompt is already open.
+      await Promise.all([tell(r.readBack).then(() => (cancelled.current || phaseRef.current !== "approve" ? undefined : tell(GUIDE.limitFingerprint))), approveWithFingerprint()]);
     } else {
       setMessage(r.readBack);
       await speak(r.readBack).catch(() => undefined);
@@ -84,12 +98,14 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
     if (!req.current) return;
     const cur = req.current;
     setPhase("sending");
+    const slow = whenSlow(() => void speak(WAITS.server).catch(() => undefined));
     const r = await call<{ limit: Amount; nairaKobo: string; challenge?: string; triesLeft?: number }>("/api/limit/finish", { requestId: cur.requestId, proof: { ...(proof as object), challenge: cur.challenge } });
+    slow();
     if (r.ok) {
       req.current = null;
       setPhase("done");
       await tell(limitDoneLine(r.nairaKobo));
-      return;
+      return void closeSoon("saved", "info");
     }
     if (r.challenge) {
       req.current = { ...cur, challenge: r.challenge };
@@ -98,7 +114,9 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
       req.current = null;
       setPhase("stopped");
     }
-    await tell(approvalMessage({ ok: false, reason: r.reason ?? "unknown", triesLeft: r.triesLeft }));
+    const retry = Boolean(r.challenge);
+    await tell(withKeys(approvalMessage({ ok: false, reason: r.reason ?? "unknown", triesLeft: r.triesLeft }), retry ? "Type your PIN, then press Enter." : GUIDE.goBack));
+    if (!retry) closeSoon("stopped", "error");
   }
 
   async function approveWithFingerprint() {
@@ -129,12 +147,13 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
     setPin("");
     setPhase("stopped");
     await tell("Cancelled. Your limit was not changed.");
+    closeSoon("stopped", "info");
   }
 
   async function submitPin() {
     const p = pin;
     setPin(""); // the PIN leaves this screen's memory as soon as it is sent
-    if (!/^\d{4,6}$/.test(p)) return void tell("A PIN has 4 to 6 digits.");
+    if (!/^\d{4,6}$/.test(p)) return void tell(GUIDE.pinShape);
     await finish({ method: "pin", pin: p });
   }
 
@@ -148,7 +167,10 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
   // Escape cancels from anywhere on the card.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && phaseRef.current !== "done" && phaseRef.current !== "stopped") void cancel();
+      const ph = phaseRef.current;
+      if (ph === "done" || ph === "stopped") {
+        if (e.key === "Escape" || e.key === "Enter") (clearTimeout(closeTimer.current), onCloseRef.current(ph === "done" ? "saved" : "stopped"));
+      } else if (e.key === "Escape") void cancel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -217,7 +239,7 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
         )}
         {phase === "sending" && <p className="note">Checking on the server...</p>}
         {(phase === "done" || phase === "stopped") && (
-          <button type="button" className="btn ghost" onClick={() => onClose(phase === "done" ? "saved" : "stopped")}>Done</button>
+          <button type="button" className="btn ghost" autoFocus onClick={() => onClose(phase === "done" ? "saved" : "stopped")}>Done (Enter)</button>
         )}
       </div>
     </PayCard>

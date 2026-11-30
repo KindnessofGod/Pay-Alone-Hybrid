@@ -46,6 +46,7 @@ import { loadCachedReceipts, saveCachedReceipts } from "@/lib/ui/receiptcache";
 import PayCode, { usePayCode } from "./PayCode";
 import { answerToRequest, payCodeSpeech, requestPrompt } from "@/lib/ui/requestprompt";
 import { bigAmount } from "@/lib/ui/amountview";
+import { GUIDE, REPROMPT_MS } from "@/lib/ui/guide";
 
 // SIMULATED test contacts until the saved-contacts screen exists (the server checks the same list).
 const CONTACTS: Contact[] = DEMO_CONTACTS.map((c) => ({ ...c }));
@@ -407,6 +408,7 @@ export default function Home() {
     } catch {
       reportEvent({ event: "client_error", where: "start", code: "failed" });
       setWorking("Something went wrong. Please try again.");
+      void speak("Something went wrong. Nothing was sent. Type it again, then press Enter.").catch(() => undefined);
     }
   }
 
@@ -474,7 +476,7 @@ export default function Home() {
         reportEvent({ event: "client_error", where: "understand", code: "failed" });
         if (my !== seq.current) return false;
         setWorking("Something went wrong. Please try again.");
-        await speak("Something went wrong. Please try again.");
+        await speak("Something went wrong. Nothing was sent. Press the space bar to say it again, or type it, then press Enter.");
         return false;
       }
       if (my !== seq.current) return false; // a newer request started while this one ran
@@ -677,7 +679,7 @@ export default function Home() {
     async (rq: ShopReq) => {
       const amt = { value: rq.amountMinor, assetCode: rq.assetCode, assetScale: rq.assetScale };
       const L = langRef.current;
-      await speak(L === "en" ? requestPrompt(rq.shopName, amt, rq.ref) : stringsFor(L).requestPrompt({ shop: rq.shopName, amount: amountSpoken(rq.amountMinor, L), ref: rq.ref }), { names: [rq.shopName] }).catch(() => undefined);
+      await speak(L === "en" ? `${requestPrompt(rq.shopName, amt, rq.ref)} ${GUIDE.request}` : stringsFor(L).requestPrompt({ shop: rq.shopName, amount: amountSpoken(rq.amountMinor, L), ref: rq.ref }), { names: [rq.shopName] }).catch(() => undefined);
       if (!readyRef.current || !micRef.current || busy.current || approvingRef.current || incomingRef.current?.id !== rq.id) return;
       if (liveRef.current?.active) return; // Live owns the microphone; the request card stays on screen to tap
       busy.current = true;
@@ -751,6 +753,7 @@ export default function Home() {
 
   // Back from the wallet's consent page: /?wallet=connected or /?wallet=failed.
   const [walletNote, setWalletNote] = useState("");
+  const pendingNote = useRef("");
   const [resume, setResume] = useState<Resume | null>(null);
   useEffect(() => {
     const w = new URLSearchParams(window.location.search).get("wallet");
@@ -760,13 +763,13 @@ export default function Home() {
     const t =
       w === "connected"
         ? back
-          ? "Wallet connected. Your weekly limit is set. Press Continue to finish your payment."
+          ? `Wallet connected. Your weekly limit is set. ${GUIDE.walletBack}`
           : "Wallet connected. Your weekly limit is set."
         : "The wallet was not connected. Nothing was changed. You can try again when you pay.";
     setWalletNote(t);
     setWalletConnected(w === "connected");
     window.history.replaceState(null, "", window.location.pathname);
-    void say(t).catch(() => undefined); // the browser may block speech before a first tap; the text stays on screen
+    pendingNote.current = t; // spoken right after the first key press (a browser blocks sound before one); the text stays on screen
   }, []);
 
   // The voice conversation. Live is the default; if it cannot connect, the older Web Speech path takes over.
@@ -799,6 +802,7 @@ export default function Home() {
     const liveP = liveOn ? startLive() : Promise.resolve(false); // first, synchronously: the audio context must be made inside the gesture
     const prep = start(false).catch(() => {
       setWorking("Something went wrong while starting. Please reload the page.");
+      void speak("Something went wrong while starting. Nothing was sent. Press the F5 key to reload the page.").catch(() => undefined);
       return undefined;
     });
     void (async () => {
@@ -810,6 +814,13 @@ export default function Home() {
         addTurn("app", hi);
         await speak(hi).catch(() => undefined);
       } else await live.afterGreeting();
+      // Back from the wallet's page: say what happened and which key to press (once).
+      if (pendingNote.current) {
+        const n = pendingNote.current;
+        pendingNote.current = "";
+        addTurn("app", n);
+        await speak(n).catch(() => undefined);
+      }
       // First run: a PIN and a fingerprint, before the first payment. Only when the server says there is no PIN yet.
       if (settings && firebaseConfigured()) {
         try {
@@ -895,6 +906,25 @@ export default function Home() {
     return () => live.resume();
   }, [cardOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Live: nothing heard for a while and nothing open -> say once what to do. Reset when the person speaks.
+  const repromptedRef = useRef(false);
+  useEffect(() => {
+    const last = live.turns[live.turns.length - 1];
+    if (last?.who === "you") repromptedRef.current = false;
+    if (!live.active || live.paused || cardOpen || consent || incoming || repromptedRef.current) return;
+    const t = setTimeout(() => {
+      if (repromptedRef.current) return;
+      repromptedRef.current = true;
+      void speak(GUIDE.reprompt).catch(() => undefined);
+    }, REPROMPT_MS);
+    return () => clearTimeout(t);
+  }, [live.active, live.paused, live.turns, cardOpen, consent, incoming, speak]);
+
+  // A sheet (settings, receipts) says where you are and how to leave.
+  useEffect(() => {
+    if (sheet) void speak(sheet === "history" ? GUIDE.sheetHistory : GUIDE.sheetSettings).catch(() => undefined);
+  }, [sheet]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Changing the language reconnects Live in the new one (a click or key press is a gesture, so audio is allowed).
   const changeLang = useCallback(
     async (c: LangCode) => {
@@ -925,7 +955,10 @@ export default function Home() {
     } catch {
       /* falls through to the message */
     }
-    setWalletNote("I could not reach your wallet. Nothing was changed. Please try again.");
+    const t = "I could not reach your wallet. Nothing was changed. Press Enter on the connect button to try again.";
+    setWalletNote(t);
+    addTurn("app", t);
+    void speak(t).catch(() => undefined);
   }
   const EXAMPLES = ["Send 500 naira to Tunde", "What can you do?", "How do you keep my PIN safe?"];
 
@@ -948,7 +981,7 @@ export default function Home() {
     if (liveUsable) void toggleLive();
     else if (!ready) {
       reportEvent({ event: "mic_tap", state: "start", speech: speech === "installable" ? "none" : speech });
-      void start().catch(() => setWorking("Something went wrong while starting. Please reload the page."));
+      void start().catch(() => (setWorking("Something went wrong while starting. Please reload the page."), void speak("Something went wrong while starting. Nothing was sent. Press the F5 key to reload the page.").catch(() => undefined)));
     } else void talk();
   };
 
@@ -1030,6 +1063,7 @@ export default function Home() {
       })()}
       onClose={() => {
         setSetupOn(false);
+        live.resume(); // the microphone and the voice come back: the app listens again
         setHistoryKey((k) => k + 1); // a fingerprint may have been added: ask the server again
       }}
     />
@@ -1084,6 +1118,7 @@ export default function Home() {
             <button
               type="button"
               className="btn primary"
+              autoFocus
               onClick={() => {
                 reportEvent({ event: "approve_action", action: "continue", outcome: "ok", ms: 0 });
                 setApproving({ ...resume, key: Date.now() });

@@ -10,6 +10,7 @@ import { stringsFor, type LangCode } from "@/lib/hybrid/languages";
 import { approvalMessage } from "@/lib/ui/messages";
 import { PIN_COUNT_DELAY_MS } from "@/lib/ui/pinpad";
 import { isSkip, passkeyFailure, setupNext, startKey, type SetupEvent, type SetupStep } from "@/lib/ui/voiceflow";
+import { endCloseMs, GUIDE, WAITS, whenSlow, withKeys } from "@/lib/ui/guide";
 import { SetupView } from "./ui";
 
 interface Props {
@@ -44,10 +45,17 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
     },
     [speak],
   );
+  // English says which key to press on each step; the other languages keep their own strings.
+  const EN_LINES: Partial<Record<string, string>> = { setupConfirm: GUIDE.setupConfirm, setupPasskey: GUIDE.setupPasskey, setupDone: GUIDE.setupDone };
+  const lineFor = (k: string): string => (lang === "en" ? EN_LINES[k] : undefined) ?? (S[k as keyof typeof S] as string);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
   const go = async (ev: SetupEvent) => {
     const n = setupNext(stepRef.current, ev);
     setStep(n.step);
-    if (n.say) await tell(S[n.say] as string);
+    if (n.say) await tell(lineFor(n.say));
     if (n.step === "pin" || n.step === "confirm") inputBox.current?.focus();
   };
 
@@ -81,7 +89,12 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
     stopListening();
     setNeedKey(false);
     await go(ev);
-    if (stepRef.current === "done" && ev !== "passkey_done") await tell(S.setupDone);
+    if (stepRef.current === "done" && ev !== "passkey_done") await tell(lineFor("setupDone"));
+    // Nobody should have to find the Done button: Enter closes now, and it closes by itself shortly after the words.
+    if (stepRef.current === "done") {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = setTimeout(() => onCloseRef.current(), endCloseMs("error"));
+    }
   }
 
   async function registerPasskey(auto: boolean) {
@@ -107,6 +120,21 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
     const r = await api("/api/passkey/register", { response }).catch(() => ({ ok: false }));
     await finishPasskey(r.ok ? "passkey_done" : "passkey_failed");
   }
+
+  // Last step: Enter closes. Passkey step: Escape skips (the same as saying skip).
+  useEffect(() => {
+    if (step !== "done" && step !== "passkey") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (step === "done" && e.key === "Enter") {
+        e.preventDefault();
+        clearTimeout(closeTimer.current);
+        onCloseRef.current();
+      } else if (step === "passkey" && e.key === "Escape") void skip();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
   // "Press any key": the browser wanted a fresh key press before it would show the fingerprint prompt.
   useEffect(() => {
@@ -147,12 +175,14 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
     if (!same) return void (await go("different"));
     secret.current = p;
     await go("same"); // saving
+    const slow = whenSlow(() => void speak(WAITS.saving).catch(() => undefined));
     const s = await api("/api/pin", { pin: p }).catch(() => ({ ok: false, reason: "unreachable" }) as { ok: false; reason: string });
+    slow();
     if (!s.ok) {
       secret.current = "";
       setStep("pin");
       const reason = (s as { reason?: string }).reason ?? "unknown";
-      await tell(reason === "weak_pin" ? S.weakPin : approvalMessage({ ok: false, reason }));
+      await tell(withKeys(reason === "weak_pin" ? S.weakPin : approvalMessage({ ok: false, reason }), "Type a 4 digit PIN, then press Enter."));
       return void inputBox.current?.focus();
     }
     await go("saved");

@@ -59,3 +59,25 @@ describe("whenSlow", () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+import { BACK_ONLINE_SAY, OFFLINE_SAY } from "../hybrid/handoff";
+import { initialDialog, silence } from "../hybrid/dialog";
+import { FINGERPRINT_FAILED, FINGERPRINT_OFFER } from "./fingerprint";
+import { approvalMessage } from "./messages";
+
+describe("lines that live elsewhere also name a key or say what to say", () => {
+  const lines: Record<string, string> = {
+    OFFLINE_SAY,
+    BACK_ONLINE_SAY,
+    FINGERPRINT_OFFER,
+    FINGERPRINT_FAILED,
+    silence1: silence(initialDialog()).say,
+    silence2: silence(silence(initialDialog()).state).say,
+  };
+  for (const [k, line] of Object.entries(lines)) it(`${k}`, () => expect(line).toMatch(/press|say|type/i));
+  it("every refusal ends with what to do once withKeys is applied", () => {
+    for (const reason of ["locked", "over_cap", "over_app_limit", "payment_failed", "quote_failed", "request_expired", "judge_over_payment", "judge_user_day", "judge_hour", "judge_week", "signed_out", "nope"]) {
+      expect(withKeys(approvalMessage({ ok: false, reason }), GUIDE.goBack)).toMatch(/press|say|type/i);
+    }
+  });
+});

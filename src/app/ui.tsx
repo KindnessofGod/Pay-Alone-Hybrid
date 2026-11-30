@@ -81,17 +81,22 @@ export function ListeningBubble({ words }: { words: string }) {
   );
 }
 
-export const SPEECH_CONSENT_TEXT = "To hear you now, I can use Google's online speech. Your voice is sent to Google. You will never say your PIN out loud; you type it. Use online speech?";
+export const SPEECH_CONSENT_TEXT = "To hear you now, I can use Google's online speech. Your voice is sent to Google. You will never say your PIN out loud; you type it. Use online speech? Press Enter to use online speech, or press Escape to type instead.";
 
 /** The one-tap choice for online speech. Nothing is sent to Google until "Use online speech" is pressed. */
 export function SpeechConsent({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
   useEffect(() => reportEvent({ event: "speech_consent", choice: "shown" }), []);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && (reportEvent({ event: "speech_consent", choice: "type" }), onNo());
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onNo]);
   return (
     <li className="b ai consent" role="group" aria-label="Online speech choice">
       <span className="vh">Pay Alone: </span>
-      <p>To hear you now, I can use Google&apos;s online speech. <b>Your voice is sent to Google.</b> You will never say your PIN out loud; you type it. Use online speech?</p>
+      <p>To hear you now, I can use Google&apos;s online speech. <b>Your voice is sent to Google.</b> You will never say your PIN out loud; you type it. Use online speech? Press Enter to use online speech, or press Escape to type instead.</p>
       <div className="stack">
-        <button type="button" className="btn primary" onClick={() => (reportEvent({ event: "speech_consent", choice: "online" }), onYes())}>Use online speech</button>
+        <button type="button" className="btn primary" autoFocus onClick={() => (reportEvent({ event: "speech_consent", choice: "online" }), onYes())}>Use online speech</button>
         <button type="button" className="btn ghost" onClick={() => (reportEvent({ event: "speech_consent", choice: "type" }), onNo())}>I&apos;ll type instead</button>
       </div>
     </li>
@@ -118,6 +123,12 @@ export function PayCard({ children, label = "Please check this payment" }: { chi
 
 /** A shop is asking this person to pay. Amount, shop name and reference come from the server's request. */
 export function RequestCard({ shopName, amount, reference, note, onCheck, onDecline, busy = false }: { shopName: string; amount: string; reference: string; note?: string; onCheck?: () => void; onDecline?: () => void; busy?: boolean }) {
+  // Escape declines (the spoken prompt says so); Enter works on the focused Check and pay button.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && !busy && onDecline?.();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [busy, onDecline]);
   return (
     <section className="pay request" aria-label="Payment request from a shop">
       <p className="label">A shop is asking you to pay</p>
@@ -127,10 +138,10 @@ export function RequestCard({ shopName, amount, reference, note, onCheck, onDecl
         <span>Reference <b className="ref">{reference}</b></span>
         {note && <span>For: {note}</span>}
       </div>
-      <p className="note">Say yes to check it, or no to decline. Nothing is paid until you approve.</p>
+      <p className="note">Press Enter to check it, or press Escape to decline. Or say yes or no. Nothing is paid until you approve.</p>
       <div className="stack">
-        <button type="button" className="btn primary" onClick={onCheck} disabled={busy}>Check and pay</button>
-        <button type="button" className="btn quiet" onClick={onDecline} disabled={busy}>Decline</button>
+        <button type="button" className="btn primary" autoFocus onClick={onCheck} disabled={busy}>Check and pay (Enter)</button>
+        <button type="button" className="btn quiet" onClick={onDecline} disabled={busy}>Decline (Esc)</button>
       </div>
     </section>
   );
@@ -278,14 +289,14 @@ export function SetupView({ step, pin, count, message, onPin, onSubmit, onFinger
       )}
       {step === "passkey" && (
         <div className="stack">
-          <button type="button" className="btn primary" onClick={onFingerprint}><FingerprintIcon /> Add fingerprint or Windows Hello</button>
-          <button type="button" className="btn ghost" onClick={onSkip}>Skip for now</button>
+          <button type="button" className="btn primary" autoFocus onClick={onFingerprint}><FingerprintIcon /> Add fingerprint or Windows Hello (Enter)</button>
+          <button type="button" className="btn ghost" onClick={onSkip}>Skip for now (Esc)</button>
         </div>
       )}
       {step === "done" && (
         <div className="stack">
           <p className="note">Your weekly limit is set on your wallet&apos;s own page when you connect it.</p>
-          <button type="button" className="btn primary" onClick={onFinish}>Done</button>
+          <button type="button" className="btn primary" autoFocus onClick={onFinish}>Done (Enter)</button>
         </div>
       )}
       {message && <p className="note" aria-live="polite">{message}</p>}

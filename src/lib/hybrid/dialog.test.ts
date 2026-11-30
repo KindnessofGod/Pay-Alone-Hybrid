@@ -199,7 +199,7 @@ describe("dialog: misses and silence", () => {
     const a = silence(initialDialog());
     expect(a.then).toBe("listen");
     const b = silence(a.state);
-    expect(b.say).toBe("I'll wait. Press the button when you're ready.");
+    expect(b.say).toBe("I'll wait. Press the space bar when you're ready.");
     expect(b.then).toBe("idle");
     expect(next(b.state, unclear, ctx("zzz")).state.silent).toBe(0);
   });

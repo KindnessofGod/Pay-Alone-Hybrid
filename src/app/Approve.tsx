@@ -12,6 +12,7 @@ import { FINGERPRINT_FAILED, FINGERPRINT_OFFER, fingerprintAvailable, fingerprin
 import { formatAmount, nairaOf, type Amount } from "@/lib/money";
 import { bigAmount, isAmountView } from "@/lib/ui/amountview";
 import { approvalMessage } from "@/lib/ui/messages";
+import { endCloseMs, GUIDE, WAITS, whenSlow, withKeys } from "@/lib/ui/guide";
 import { pinAnnouncement, pinPress } from "@/lib/ui/pinpad";
 import { saveResume } from "@/lib/ui/resume";
 import type { Strip } from "@/lib/hybrid/strip";
@@ -66,6 +67,11 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => onCloseRef.current("paid"), ms);
   };
+  // A refusal, a failure or a cancel only has "Done": it closes by itself after it was spoken (Enter closes at once).
+  const closeStopped = (kind: "info" | "error") => {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => onCloseRef.current("stopped"), endCloseMs(kind));
+  };
   const S = stringsFor(lang);
   const [phase, setPhaseState] = useState<Phase>("starting");
   const phaseRef = useRef<Phase>("starting"); // the async steps below read the newest phase, not the one from when they started
@@ -116,7 +122,9 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
   };
 
   async function begin() {
+    const slow = whenSlow(() => void speak(WAITS.wallet).catch(() => undefined));
     const r = await call<{ requestId: string; challenge: string; readBack: string; hasPasskey?: boolean; debit?: unknown; payeeName?: unknown; resetsOn?: string }>("/api/pay/start", shopRequestId ? { shopRequestId } : { payeeId, amountMinor });
+    slow();
     if (r.ok) {
       req.current = { requestId: r.requestId, challenge: r.challenge };
       if (isAmountView(r.debit) && typeof r.payeeName === "string") setQuote({ debit: r.debit, payeeName: r.payeeName, readBack: r.readBack });
@@ -131,7 +139,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       if (fp) {
         // Say what to do and, at the same moment, ask the device: Windows Hello, Touch ID or the phone's unlock opens.
         setWaitingFp(true);
-        const said = tell(S.approveFingerprint);
+        const said = tell(lang === "en" ? GUIDE.approveFingerprint : S.approveFingerprint);
         void voiceNo(); // "cancel" or "no" by voice stops it; the browser listens only until the PIN pad opens
         await Promise.all([said, approveWithFingerprint(true)]);
       } else {
@@ -139,14 +147,15 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       }
     } else if (r.reason === "no_pin_set") {
       setPhase("set_pin");
-      await tell("First, choose a PIN of 4 to 6 digits. Type it on the keys. Never say it out loud.");
+      await tell(GUIDE.setPin);
     } else if (r.reason === "wallet_not_connected") {
       setPhase("connect");
-      await tell(approvalMessage({ ok: false, reason: r.reason }));
+      await tell(GUIDE.walletConnect);
     } else {
       paymentEnd("failed");
       setPhase("stopped");
-      await tell(approvalMessage({ ok: false, reason: r.reason ?? "unknown", resetsOn: r.resetsOn }));
+      await tell(withKeys(approvalMessage({ ok: false, reason: r.reason ?? "unknown", resetsOn: r.resetsOn }), GUIDE.goBack));
+      closeStopped("error");
     }
   }
 
@@ -161,7 +170,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       return;
     }
     setPhase("stopped");
-    await tell("I could not reach your wallet. Nothing was changed. Please try again.");
+    await tell(GUIDE.walletUnreachable);
+    closeStopped("error");
   }
 
   /** The PIN way: say how, put the cursor in the box, and stop listening (nobody should speak or be heard saying a PIN). */
@@ -183,7 +193,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     if (spokenSecret(said).tripped) return void tell("Stop. Never say your PIN out loud. Type it on the keys.");
     const a = yesNo(said);
     if (a === "no") await cancel();
-    else if (a === "yes") await tell(S.approveFingerprint);
+    else if (a === "yes") await tell(lang === "en" ? GUIDE.approveFingerprint : S.approveFingerprint);
   }
 
   async function cancel() {
@@ -199,31 +209,34 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     setPin("");
     setPhase("stopped");
     await tell(S.cancelled);
+    closeStopped("info");
   }
 
   async function submit() {
     const p = pin;
     justSent.current = true;
     setPin(""); // the PIN leaves this screen's memory as soon as it is sent
-    if (!/^\d{4,6}$/.test(p)) return void tell("A PIN has 4 to 6 digits.");
+    if (!/^\d{4,6}$/.test(p)) return void tell(GUIDE.pinShape);
     if (phase === "set_pin") {
       setFirstPin(p);
       setPhase("confirm_pin");
-      return void tell("Type the same PIN again.");
+      return void tell(GUIDE.confirmPin);
     }
     if (phase === "confirm_pin") {
       const same = p === firstPin;
       setFirstPin("");
       if (!same) {
         setPhase("set_pin");
-        return void tell("The two PINs were different. Choose a PIN again.");
+        return void tell(GUIDE.pinDifferent);
       }
+      const slowPin = whenSlow(() => void speak(WAITS.saving).catch(() => undefined));
       const s = await call("/api/pin", { pin: p });
+      slowPin();
       if (!s.ok) {
         setPhase("set_pin");
-        return void tell(s.reason === "weak_pin" ? "That PIN is too easy to guess. Choose another one." : approvalMessage({ ok: false, reason: s.reason ?? "unknown" }));
+        return void tell(s.reason === "weak_pin" ? GUIDE.pinTooEasy : withKeys(approvalMessage({ ok: false, reason: s.reason ?? "unknown" }), "Type a PIN of 4 to 6 digits, then press Enter."));
       }
-      await tell("Your PIN is saved.");
+      await tell(WAITS.pinSaved);
       setPhase("starting");
       return void begin();
     }
@@ -231,10 +244,12 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     if (phase !== "pin" || !req.current) return;
     setPhase("sending");
     const tP = performance.now();
+    const slowSend = whenSlow(() => void speak(WAITS.server).catch(() => undefined));
     const r = await call<{ receipt: Receipt; spoken: string; challenge?: string; triesLeft?: number }>("/api/pay/finish", {
       requestId: req.current.requestId,
       proof: { method: "pin", challenge: req.current.challenge, pin: p },
     });
+    slowSend();
     reportEvent({ event: "approve_action", action: "pin", outcome: r.ok ? "ok" : "fail", ms: Math.round(performance.now() - tP) });
     if (r.ok) {
       paymentEnd("paid", r.receipt.simulated);
@@ -253,6 +268,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       } else autoClose(false);
       return;
     }
+    const retry = Boolean(r.challenge);
     if (r.challenge) {
       req.current = { ...req.current, challenge: r.challenge };
       setPhase("pin");
@@ -261,7 +277,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       req.current = null;
       setPhase("stopped");
     }
-    await tell(approvalMessage({ ok: false, reason: r.reason ?? "unknown", triesLeft: r.triesLeft }));
+    await tell(withKeys(approvalMessage({ ok: false, reason: r.reason ?? "unknown", triesLeft: r.triesLeft }), retry ? "Type your PIN, then press Enter." : GUIDE.goBack));
+    if (!retry) closeStopped("error");
   }
 
   // Fingerprint: the device signs this payment's challenge; the server checks the signature and decides.
@@ -291,10 +308,12 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       return void (await askPin());
     }
     setWaitingFp(false);
+    const slowSend = whenSlow(() => void speak(WAITS.server).catch(() => undefined));
     const r = await call<{ receipt: Receipt; spoken: string; challenge?: string; triesLeft?: number }>("/api/pay/finish", {
       requestId: cur.requestId,
       proof: { method: "passkey", challenge: cur.challenge, response },
     });
+    slowSend();
     reportEvent({ event: "approve_action", action: "fingerprint", outcome: r.ok ? "ok" : "fail", ms: Math.round(performance.now() - tF) });
     if (r.ok) {
       stopListening();
@@ -309,6 +328,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       await tell(said, [r.receipt.payeeName]);
       return autoClose(false);
     }
+    const retry = Boolean(r.challenge);
     if (r.challenge) {
       req.current = { ...cur, challenge: r.challenge };
       setPhase("pin");
@@ -317,7 +337,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
       req.current = null;
       setPhase("stopped");
     }
-    await tell(approvalMessage({ ok: false, reason: r.reason ?? "unknown", triesLeft: r.triesLeft }));
+    await tell(withKeys(approvalMessage({ ok: false, reason: r.reason ?? "unknown", triesLeft: r.triesLeft }), retry ? "Type your PIN, then press Enter." : GUIDE.goBack));
+    if (!retry) closeStopped("error");
   }
 
   // Offered once, after a payment approved with the PIN. Adding a fingerprint asks for the PIN again.
@@ -327,7 +348,9 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     if (!o.ok) {
       const stay = o.reason === "wrong" || o.reason === "bad_pin";
       setPhase(stay ? "offer_pin" : "done");
-      return void tell(approvalMessage({ ok: false, reason: o.reason ?? "unknown", triesLeft: o.triesLeft }));
+      await tell(withKeys(approvalMessage({ ok: false, reason: o.reason ?? "unknown", triesLeft: o.triesLeft }), stay ? "Type your PIN, then press Enter." : GUIDE.goBack));
+      if (!stay) autoClose(false);
+      return;
     }
     let response: unknown;
     try {
@@ -366,7 +389,12 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
   // Escape cancels from anywhere on the card. While the browser wants a key press first, any key starts the fingerprint.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && phaseRef.current !== "done" && phaseRef.current !== "stopped" && phaseRef.current !== "connect") return void cancel();
+      const ph = phaseRef.current;
+      if (ph === "connect" && e.key === "Escape") return void (paymentEnd("stopped"), onCloseRef.current("stopped"));
+      if (ph === "stopped" && (e.key === "Escape" || e.key === "Enter")) return void (clearTimeout(closeTimer.current), onCloseRef.current("stopped"));
+      if (ph === "done" && e.key === "Escape") return void (clearTimeout(closeTimer.current), onCloseRef.current("paid"));
+      if (ph === "offer_pin" && e.key === "Escape") return void (setPin(""), setPhase("done"), autoClose(false));
+      if (e.key === "Escape" && ph !== "done" && ph !== "stopped" && ph !== "connect") return void cancel();
       if (needKey && startKey(e.key)) {
         e.preventDefault();
         setNeedKey(false);
@@ -426,7 +454,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
           <div className="pay">
             <p className="msg">{FINGERPRINT_OFFER}</p>
             <div className="stack">
-              <button type="button" className="btn primary" autoFocus onClick={() => (clearTimeout(closeTimer.current), setOffer(false), setPhase("offer_pin"), void tell("Type your PIN to add your fingerprint."))}>
+              <button type="button" className="btn primary" autoFocus onClick={() => (clearTimeout(closeTimer.current), setOffer(false), setPhase("offer_pin"), void tell(GUIDE.offerPin))}>
                 <FingerprintIcon /> Yes, add fingerprint
               </button>
               <button type="button" className="btn ghost" onClick={() => void declineOffer()}>
@@ -435,8 +463,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
             </div>
           </div>
         )}
-        <button type="button" className="btn ghost" onClick={() => onClose("paid")}>
-          Done
+        <button type="button" className="btn ghost" autoFocus={!offer} onClick={() => onClose("paid")}>
+          Done (Enter)
         </button>
       </div>
     );
@@ -523,24 +551,24 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
           </form>
         )}
         {typing && (
-          <button type="button" className="btn quiet" onClick={() => (phase === "offer_pin" ? (setPin(""), setPhase("done")) : void cancel())}>
+          <button type="button" className="btn quiet" onClick={() => (phase === "offer_pin" ? (setPin(""), setPhase("done"), autoClose(false)) : void cancel())}>
             {phase === "offer_pin" ? "Not now" : "Cancel"}
           </button>
         )}
         {phase === "connect" && (
           <>
-            <button type="button" className="btn primary" onClick={() => void connectWallet()}>
-              Connect wallet
+            <button type="button" className="btn primary" autoFocus onClick={() => void connectWallet()}>
+              Connect wallet (Enter)
             </button>
             <button type="button" className="btn quiet" onClick={() => (paymentEnd("stopped"), onClose("stopped"))}>
-              Not now
+              Not now (Esc)
             </button>
           </>
         )}
         {phase === "sending" && <p className="note">Checking on the server...</p>}
         {(phase === "done" || phase === "stopped") && (
-          <button type="button" className="btn ghost" onClick={() => onClose(phase === "done" ? "paid" : "stopped")}>
-            Done
+          <button type="button" className="btn ghost" autoFocus onClick={() => onClose(phase === "done" ? "paid" : "stopped")}>
+            Done (Enter)
           </button>
         )}
       </div>
