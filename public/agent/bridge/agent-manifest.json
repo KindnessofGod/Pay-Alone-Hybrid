@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "pay_alone"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

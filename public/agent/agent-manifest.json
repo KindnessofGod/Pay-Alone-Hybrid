@@ -1,0 +1,81 @@
+{
+  "brand": "Pay Alone Assistant",
+  "networks": [
+    {
+      "name": "pay_alone",
+      "front_man": "pay_alone_assistant",
+      "hocon": "./pay_alone.network.json",
+      "description": "Pay Alone is a secure, multilingual AI voice payment layer for people who are blind, elderly or can't read. Agents can ask for money; only the person approves.",
+      "tags": [
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "How much can I still send this week?",
+        "Read me my last receipt.",
+        "Is this message a scam: you won a prize, send 5000 naira to claim it",
+        "Send 2000 naira to Tunde",
+        "Buy me a car on credit"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "pay_alone",
+    "front_man": "pay_alone_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1f3a5f"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "pay_alone",
+        "front_man": "pay_alone_assistant",
+        "aliases": [
+          "pay_alone",
+          "pay_alone_assistant"
+        ],
+        "url": "pay_alone"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_limit",
+      "last_receipt",
+      "history",
+      "scam_check",
+      "prepare_payment",
+      "request_approval"
+    ]
+  }
+}
