@@ -280,7 +280,7 @@ export function SetupView({ step, pin, count, message, onPin, onSubmit, onFinger
       <p className="label">Set up Pay Alone · step {t.n} of 3</p>
       <p className="msg">{t.title}</p>
       {typing && (
-        <form onSubmit={(e) => (e.preventDefault(), onSubmit?.())}>
+        <form role="application" aria-label="PIN entry. Type your PIN, then press Enter." onSubmit={(e) => (e.preventDefault(), onSubmit?.())}>
           <label className="vh" htmlFor="setup-pin">{t.title}</label>
           <input ref={inputRef} id="setup-pin" className="pin" type="password" inputMode="numeric" autoComplete="off" maxLength={6} autoFocus value={pin} onChange={(e) => onPin?.(e.target.value.replace(/\D/g, "").slice(0, 6))} />
           <p className="note" aria-live="polite">{count}</p>

@@ -204,6 +204,8 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
       <div className="stack">
         {typing && (
           <form
+            role="application"
+            aria-label="PIN entry. Type your PIN, then press Enter."
             onSubmit={(e) => {
               e.preventDefault();
               void submitPin();

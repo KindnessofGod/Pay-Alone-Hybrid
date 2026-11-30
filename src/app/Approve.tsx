@@ -562,6 +562,8 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
         )}
         {pinFormOpen && (
           <form
+            role="application"
+            aria-label="PIN entry. Type your PIN, then press Enter."
             onSubmit={(e) => {
               e.preventDefault();
               void submit();
