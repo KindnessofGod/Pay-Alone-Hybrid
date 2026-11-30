@@ -48,6 +48,8 @@ const STEP_EVENTS: Record<string, { fields?: Record<string, Check>; optional?: R
   demo_opened: {}, // the /demo page was opened (id only; the server adds the user id)
   live_tool: { fields: { shown: bool, reason: word } },
   live_check: { fields: { result: oneOf("agree", "mismatch", "unavailable"), source: oneOf(...SOURCES) } }, // the Nano double-check on a Live payment: a fixed word, no content
+  scam_check: { fields: { result: oneOf("secret_request", "impersonation", "pressure", "prize_fee", "helper_takeover", "none"), source: oneOf("on_device", "rules") } }, // on-device scam check: a category word and where it ran, never the sentence
+  money_qa: { fields: { intent: oneOf("spent_week", "paid_person", "last_receipt", "none"), source: oneOf("on_device", "rules") } }, // on-device receipt question: which kind, never the words, name or amount
   handoff: { fields: { to: oneOf("device", "cloud"), reason: oneOf("offline", "live_closed", "restored") } }, // cloud <-> device voice switch
   voice_fallback: { fields: { reason: oneOf("mismatch_amount", "mismatch_name", "no_start", "not_connected") } }, // why our own voice took over from Live: a fixed word
   app_command: { fields: { command: oneOf(...APP_COMMANDS), result: oneOf("done", "shown", "refused", "unknown") } }, // a voice or typed command ran: which one, never the value

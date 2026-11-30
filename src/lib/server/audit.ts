@@ -41,7 +41,9 @@ const FIELDS: Record<string, Check> = {
   cloud_raced: (v) => typeof v === "boolean",
   engine: oneOf("kokoro", "browser", "live", "none"),
   command: oneOf("what_is_left", "read_last_receipt", "say_pay_code", "set_language", "set_speed", "set_app_limit", "help", "open_history", "open_settings"),
-  result: oneOf("done", "shown", "refused", "unknown"),
+  // app_command results, the Nano double-check (live_check), and the scam check categories (scam_check): fixed words only
+  result: oneOf("done", "shown", "refused", "unknown", "agree", "mismatch", "unavailable", "secret_request", "impersonation", "pressure", "prize_fee", "helper_takeover", "none"),
+  intent: oneOf("spent_week", "paid_person", "last_receipt", "none"), // money_qa: which question, never the words or the person
   ok: (v) => typeof v === "boolean",
   method_offered: oneOf("passkey", "pin"),
   action: oneOf("fingerprint", "pin", "cancel", "wallet_connect", "continue"),
@@ -69,7 +71,7 @@ const STORED_ONLY: Record<string, Check> = {
 
 export type AuditFields = { outcome?: string; reason?: string; receiptId?: string; method?: "pin" | "passkey"; asset?: string; simulated?: boolean; source?: "on_device" | "cloud" | "rules" | "none"; guarded?: boolean; voice?: "natural" | "browser"; code?: string; ms?: number; requestId?: string; shopRequestId?: string; amountMinor?: string;
   sid?: string; t?: number; state?: string; speech?: string; mode?: string; chars?: number; choice?: string; index?: number; kind?: string; cloud_raced?: boolean; engine?: string; ok?: boolean;
-  method_offered?: string; action?: string; shown?: boolean; tab?: string; count?: number; where?: string; stage?: string; close_code?: number; who?: string; command?: string; result?: string;
+  method_offered?: string; action?: string; shown?: boolean; tab?: string; count?: number; where?: string; stage?: string; close_code?: number; who?: string; command?: string; result?: string; intent?: string;
   sent?: number; dropped?: number; paused?: boolean; hold?: string; level?: number; ctx?: string; worklet?: boolean; gaps?: number;
 };
 

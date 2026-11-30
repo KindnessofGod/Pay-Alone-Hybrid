@@ -1,6 +1,7 @@
 // What the hybrid strip shows (voice panel and Approve sheet): which part is working where, in plain words.
 // Pure, from facts the app already has. Nothing here is claimed unless it happened.
 import type { DeviceCheckResult } from "./nanocheck";
+import type { ScamResult } from "./scamcheck";
 
 export interface StripInput {
   mode: "cloud" | "device";
@@ -9,6 +10,9 @@ export interface StripInput {
   lastCheck: DeviceCheckResult | null;
   checking: boolean;
   offer: boolean;
+  /** The last scam check, and whether one is running now. Both optional. */
+  lastScam?: ScamResult | null;
+  scamChecking?: boolean;
 }
 export interface StripRow {
   label: string;
@@ -19,6 +23,8 @@ export interface StripRow {
 export interface Strip {
   voice: StripRow;
   money: StripRow;
+  /** Scam check: runs on this device in both modes (Gemini Nano, or plain rules when Nano is not usable). */
+  scam: StripRow;
   /** One line for screen readers and the offline state, e.g. "Voice · on this device". */
   text: string;
   chip: string | null;
@@ -39,6 +45,14 @@ export function hybridStrip(i: StripInput): Strip {
     where: "on this device",
     lit: i.checking || i.lastCheck?.result === "agree",
   };
-  const text = i.mode === "cloud" ? `Voice · Gemini Live · cloud. Money check · ${money.engine} · on this device` : "Voice · on this device";
-  return { voice, money, text, chip: i.lastCheck?.result === "agree" ? NANO_CHIP : null, offer: i.offer };
+  const scamRules = !i.nanoUsable || i.lastScam?.source === "rules";
+  const scam: StripRow = {
+    label: "Scam check",
+    engine: scamRules ? "rules" : "Gemini Nano",
+    where: "on this device",
+    lit: Boolean(i.scamChecking) || (i.lastScam != null && i.lastScam.category !== "none"),
+  };
+  const scamText = `Scam check · ${scam.engine} · on this device`;
+  const text = i.mode === "cloud" ? `Voice · Gemini Live · cloud. Money check · ${money.engine} · on this device. ${scamText}` : `Voice · on this device. ${scamText}`;
+  return { voice, money, scam, text, chip: i.lastCheck?.result === "agree" ? NANO_CHIP : null, offer: i.offer };
 }

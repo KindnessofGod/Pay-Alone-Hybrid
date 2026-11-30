@@ -18,6 +18,17 @@ describe("audit log", () => {
     expect(typeof rows[0].at).toBe("string");
   });
 
+  it("stores scam_check and money_qa as fixed words only", async () => {
+    spy();
+    const store = new MemoryStore();
+    await audit(store, "u1", "scam_check", { outcome: "ok", result: "prize_fee", source: "on_device", text: "I won 5000" } as never);
+    await audit(store, "u1", "money_qa", { outcome: "ok", intent: "paid_person", source: "rules", payee: "Tunde" } as never);
+    await audit(store, "u1", "scam_check", { outcome: "ok", result: "my pin is 1234", source: "rules" });
+    const rows = await recentAudit(store, "u1", 30);
+    expect(rows.map((r) => [r.event, r.result, r.intent, r.source])).toEqual(expect.arrayContaining([["scam_check", "prize_fee", undefined, "on_device"], ["money_qa", undefined, "paid_person", "rules"], ["scam_check", undefined, undefined, "rules"]]));
+    expect(JSON.stringify(rows)).not.toMatch(/Tunde|5000|1234/);
+  });
+
   it("keeps only the whitelisted fields, so a PIN, token or name passed by mistake is dropped", async () => {
     const info = spy();
     const store = new MemoryStore();

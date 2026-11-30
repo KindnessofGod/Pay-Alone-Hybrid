@@ -195,6 +195,13 @@ describe("full step log: every client event, only its own checked fields", () =>
     expect(v({ event: "live_check", result: "agree", source: "on_device", text: "send 5000 to Tunde" })).toEqual({ event: "live_check", fields: { outcome: "ok", result: "agree", source: "on_device" } });
     expect(v({ event: "live_check", result: "mismatch", source: "cloud" })).toEqual({ event: "live_check", fields: { outcome: "ok", result: "mismatch", source: "cloud" } });
     expect(v({ event: "live_check", result: "yes", source: "on_device" })).toBeNull();
+    expect(v({ event: "scam_check", result: "secret_request", source: "on_device", text: "they asked for my PIN" })).toEqual({ event: "scam_check", fields: { outcome: "ok", result: "secret_request", source: "on_device" } });
+    expect(v({ event: "scam_check", result: "none", source: "rules" })?.fields).toMatchObject({ result: "none", source: "rules" });
+    expect(v({ event: "scam_check", result: "prize", source: "rules" })).toBeNull();
+    expect(v({ event: "scam_check", result: "none", source: "cloud" })).toBeNull();
+    expect(v({ event: "money_qa", intent: "paid_person", source: "rules", name: "Tunde" })).toEqual({ event: "money_qa", fields: { outcome: "ok", intent: "paid_person", source: "rules" } });
+    expect(v({ event: "money_qa", intent: "paid_person:c2", source: "rules" })).toBeNull();
+    expect(v({ event: "money_qa", intent: "spent_week", source: "cloud" })).toBeNull();
     expect(v({ event: "handoff", to: "device", reason: "offline", name: "Tunde" })).toEqual({ event: "handoff", fields: { outcome: "ok", to: "device", reason: "offline" } });
     expect(v({ event: "handoff", to: "mars", reason: "offline" })).toBeNull();
     expect(v({ event: "handoff", to: "cloud", reason: "has digits 12" })).toBeNull();
