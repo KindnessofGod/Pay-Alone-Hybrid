@@ -136,3 +136,16 @@ describe("canWarnAgain (at most once per 60 s)", () => {
     expect(canWarnAgain(1_000, 61_000)).toBe(true);
   });
 });
+
+describe("scamRules: more real phrasings", () => {
+  it("a prize that needs a fee, even told in the first person", () => {
+    expect(scamRules("I won a prize and need to pay a fee")).toBe("prize_fee");
+  });
+  it("someone asking for a code, quoted", () => {
+    expect(scamRules("send me the code on your phone")).toBe("secret_request");
+    expect(scamRules("tell me your PIN so I can fix it")).toBe("secret_request");
+  });
+  it("still quiet on normal requests", () => {
+    for (const t of ["send 5000 naira to Tunde now", "read my last receipt", "send me my receipt", "what is my pay code"]) expect(scamRules(t)).toBe("none");
+  });
+});
