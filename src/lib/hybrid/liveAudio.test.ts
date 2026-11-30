@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBatcher, floatToPcm16Base64, JITTER_S, pcm16Base64ToFloat, peakPercent, scheduleChunk } from "./liveAudio";
+import { createBatcher, floatToPcm16Base64, JITTER_S, pcm16Base64ToFloat, peakPercent, scheduleChunk, nextJitter, MAX_JITTER_S, micPassWhileSpeaking, BARGE_IN_PEAK } from "./liveAudio";
 
 describe("live audio helpers", () => {
   it("float samples become 16-bit little-endian PCM in base64 and back", () => {
@@ -82,5 +82,30 @@ describe("mic batching and level", () => {
     expect(peakPercent(new Float32Array([0, 0.5, -0.25]))).toBe(50);
     expect(peakPercent(new Float32Array([0, -2]))).toBe(100);
     expect(peakPercent(new Float32Array(0))).toBe(0);
+  });
+});
+
+describe("adaptive buffer: a slow connection gets a longer head start, so the voice stops breaking", () => {
+  it("doubles after each gap, up to the maximum, and never shrinks below the start", () => {
+    expect(nextJitter(JITTER_S, true)).toBeCloseTo(JITTER_S * 2, 5);
+    let j = JITTER_S;
+    for (let i = 0; i < 10; i++) j = nextJitter(j, true);
+    expect(j).toBe(MAX_JITTER_S);
+    expect(nextJitter(JITTER_S, false)).toBe(JITTER_S);
+  });
+  it("scheduleChunk uses the buffer it is given when the queue ran dry", () => {
+    expect(scheduleChunk(0, 10, 0.2, 0.6).start).toBeCloseTo(10.6, 5);
+  });
+});
+
+describe("echo guard: while the app is talking, only a loud voice (barge-in) reaches Live", () => {
+  it("passes everything when nothing is playing", () => {
+    expect(micPassWhileSpeaking(0, 3)).toBe(true);
+  });
+  it("holds back quiet sound (the app's own voice in the mic, room noise) while it plays", () => {
+    expect(micPassWhileSpeaking(800, 20)).toBe(false);
+  });
+  it("lets a loud voice through, so the person can still interrupt", () => {
+    expect(micPassWhileSpeaking(800, BARGE_IN_PEAK)).toBe(true);
   });
 });

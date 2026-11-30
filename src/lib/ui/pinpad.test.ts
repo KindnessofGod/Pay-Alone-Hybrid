@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pinAnnouncement, pinPress } from "./pinpad";
+import { pinAnnouncement, pinPress, PIN_COUNT_DELAY_MS } from "./pinpad";
 
 describe("PIN pad", () => {
   it("takes digits up to six, with backspace and clear", () => {
@@ -15,5 +15,11 @@ describe("PIN pad", () => {
     expect(pinAnnouncement("4")).toBe("one digit typed");
     expect(pinAnnouncement("")).toBe("no digits typed");
     for (const pin of ["4826", "1", "999999"]) expect(pinAnnouncement(pin)).not.toMatch(/\d/);
+  });
+});
+
+describe("pinCountDelayMs: the count is said once, after the person stops typing", () => {
+  it("waits long enough that a quick 4-digit PIN gets one announcement", () => {
+    expect(PIN_COUNT_DELAY_MS).toBeGreaterThanOrEqual(1000);
   });
 });

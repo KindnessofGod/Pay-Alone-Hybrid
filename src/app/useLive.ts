@@ -2,7 +2,7 @@
 // React glue for Gemini Live, the default conversation engine (?live=0 turns it off). The rules live in src/lib/hybrid/live.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeCodeOf, liveErrorCode, runLive, sanitizeReason, type LiveController, type LiveDeps, type LiveTurn, type SpeakExactResult } from "@/lib/hybrid/live";
-import { createPlayer, startMic, type MicHandle } from "@/lib/hybrid/liveAudio";
+import { createPlayer, micPassWhileSpeaking, startMic, type MicHandle } from "@/lib/hybrid/liveAudio";
 import { reportEvent, reportTurn } from "@/lib/firebase/client";
 import type { LangCode } from "@/lib/hybrid/languages";
 import type { DeviceCheckResult } from "@/lib/hybrid/nanocheck";
@@ -112,7 +112,10 @@ export function useLive(handlers: LiveHandlers) {
         onMismatch: () => reportEvent({ event: "template_mismatch" }), // a count only, never the words
         onFallback: (reason) => reportEvent({ event: "voice_fallback", reason }), // a fixed word: why our own voice took over
         onAudioOut: (b) => p.play(b),
-        onInterrupted: () => p.flush(),
+        onInterrupted: () => {
+          p.flush();
+          reportEvent({ event: "live_interrupted" }); // Live stopped its own speech (it heard something, or Ctrl)
+        },
         onEnd: (how, code, detail) => {
           mic?.stop();
           p.close();
@@ -138,7 +141,9 @@ export function useLive(handlers: LiveHandlers) {
       reportEvent({ event: "live_session", outcome: "started" });
       greeting.current = c.sendText(opening, { wait: true }).catch(() => undefined); // the model speaks first: nobody here can see the screen
       stage = "mic";
-      mic = await startMic((b) => ctrl.current?.sendMic(b));
+      mic = await startMic((b, peak) => {
+        if (micPassWhileSpeaking(playerRef.current?.pendingMs() ?? 0, peak)) ctrl.current?.sendMic(b);
+      });
       // Every 5 s: how the microphone and the voice are doing (counts and fixed words), and a safety net that
       // reopens a microphone that was closed for a card that is no longer there.
       const m = mic;

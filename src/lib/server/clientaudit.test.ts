@@ -378,3 +378,9 @@ describe("mic_health and audio_gap (voice diagnostics: enums, booleans and small
     expect(rows[0]).toMatchObject({ event: "mic_health", sent: 50, dropped: 0, paused: false, hold: "none", level: 37, ctx: "running", worklet: true, gaps: 2 });
   });
 });
+
+describe("live_interrupted", () => {
+  it("has no fields", () => {
+    expect(validateClientEvent({ event: "live_interrupted", text: "x" })).toEqual({ event: "live_interrupted", fields: { outcome: "ok" } });
+  });
+});

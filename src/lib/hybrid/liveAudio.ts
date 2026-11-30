@@ -31,6 +31,18 @@ export function pcm16Base64ToFloat(b64: string): Float32Array {
 
 /** A sound cushion: when the queue has run dry, the next chunk starts this far ahead, so late chunks do not leave a hole after every one. */
 export const JITTER_S = 0.15;
+/** Peak (0-100) a voice must reach to interrupt the app while it is talking. Quieter sound is held back then. */
+export const BARGE_IN_PEAK = 40;
+/** Echo guard: while our own voice is playing, the mic hears it (and the room); only a loud voice goes through so Live does not cut itself off. */
+export function micPassWhileSpeaking(pendingMs: number, peak: number): boolean {
+  return pendingMs <= 0 || peak >= BARGE_IN_PEAK;
+}
+/** The longest head start a slow connection gets (seconds). */
+export const MAX_JITTER_S = 1.2;
+/** After a gap the head start doubles (up to MAX_JITTER_S) and stays for the session: a slow line then plays late but unbroken. */
+export function nextJitter(j: number, underrun: boolean): number {
+  return underrun ? Math.min(MAX_JITTER_S, j * 2) : j;
+}
 /** Less than this much sound left in the queue counts as run dry. */
 export const DRAIN_EPS_S = 0.02;
 
@@ -39,9 +51,9 @@ export const DRAIN_EPS_S = 0.02;
  * On time: appended back to back. Run dry: wait JITTER_S so the chunks after it have time to arrive.
  * underrun is true only when sound had been playing and then ran out (the person hears a gap).
  */
-export function scheduleChunk(at: number, now: number, duration: number): { start: number; next: number; underrun: boolean } {
+export function scheduleChunk(at: number, now: number, duration: number, jitter: number = JITTER_S): { start: number; next: number; underrun: boolean } {
   const dry = at < now + DRAIN_EPS_S;
-  const start = dry ? now + JITTER_S : at;
+  const start = dry ? now + jitter : at;
   return { start, next: start + duration, underrun: dry && at > 0 };
 }
 
@@ -103,7 +115,7 @@ export interface MicHandle {
 }
 
 /** Opens the microphone (this is where the browser asks permission) and calls onChunk with base64 PCM16 at 16 kHz, about every 100 ms. */
-export async function startMic(onChunk: (b64: string) => void): Promise<MicHandle> {
+export async function startMic(onChunk: (b64: string, peak: number) => void): Promise<MicHandle> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
   const ctx = new AudioContext({ sampleRate: 16_000 });
   await ctx.resume().catch(() => undefined); // made after awaits, so the browser may start it suspended
@@ -112,8 +124,9 @@ export async function startMic(onChunk: (b64: string) => void): Promise<MicHandl
   let level = 0;
   const batcher = createBatcher(1600, (f) => {
     chunks++;
-    level = Math.max(level, peakPercent(f));
-    onChunk(floatToPcm16Base64(f));
+    const peak = peakPercent(f);
+    level = Math.max(level, peak);
+    onChunk(floatToPcm16Base64(f), peak);
   });
   let node: AudioNode | undefined;
   let worklet = false;
@@ -171,6 +184,7 @@ export function createPlayer() {
   void ctx.resume().catch(() => undefined); // the page calls this inside the person's key press; if it still starts suspended, this wakes it
   let at = 0;
   let underruns = 0;
+  let jitter = JITTER_S;
   let sources: AudioBufferSourceNode[] = [];
   return {
     play(b64: string) {
@@ -182,7 +196,8 @@ export function createPlayer() {
       const s = ctx.createBufferSource();
       s.buffer = b;
       s.connect(ctx.destination);
-      const r = scheduleChunk(at, ctx.currentTime, b.duration);
+      if (at > 0 && at < ctx.currentTime + DRAIN_EPS_S) jitter = nextJitter(jitter, true); // ran dry mid-speech: wait longer from now on
+      const r = scheduleChunk(at, ctx.currentTime, b.duration, jitter);
       if (r.underrun) underruns++;
       s.start(r.start);
       at = r.next;

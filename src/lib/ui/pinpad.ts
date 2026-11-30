@@ -12,3 +12,6 @@ export function pinPress(pin: string, key: string): string {
 export function pinAnnouncement(pin: string): string {
   return `${WORDS[Math.min(pin.length, 6)]} typed`;
 }
+
+/** The keypad says how many digits are typed once the person pauses this long, so the voice never lags behind fast typing. */
+export const PIN_COUNT_DELAY_MS = 1200;

@@ -8,6 +8,7 @@ import { api } from "@/lib/firebase/client";
 import { stopListening } from "@/lib/hybrid/listen";
 import { stringsFor, type LangCode } from "@/lib/hybrid/languages";
 import { approvalMessage } from "@/lib/ui/messages";
+import { PIN_COUNT_DELAY_MS } from "@/lib/ui/pinpad";
 import { isSkip, passkeyFailure, setupNext, startKey, type SetupEvent, type SetupStep } from "@/lib/ui/voiceflow";
 import { SetupView } from "./ui";
 
@@ -68,7 +69,7 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
       justSent.current = false;
       return;
     }
-    const t = setTimeout(() => void speak(S.digits(n)).catch(() => undefined), 350);
+    const t = setTimeout(() => void speak(S.digits(n)).catch(() => undefined), PIN_COUNT_DELAY_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin]);

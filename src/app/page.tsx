@@ -148,7 +148,7 @@ export default function Home() {
         setSpeech("local");
         const t = "Good news: speech now works on this computer. Your voice stays here.";
         addTurn("app", t);
-        void say(t);
+        if (!liveRef.current?.active && !liveOnRef.current) void say(t); // Live is (or is about to be) talking: a second, browser voice would talk over it
       } else if (st === "server") setSpeech((cur) => (cur === "local" ? cur : "server"));
     });
   }, [addTurn]);
