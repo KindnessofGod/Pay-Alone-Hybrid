@@ -1,0 +1,26 @@
+{
+  "brand": "Harbor Shop Assistant",
+  "networks": [
+    {
+      "name": "harbor_shop",
+      "front_man": "shop_assistant",
+      "hocon": "./harbor_shop.network.json",
+      "description": "A small demo shop. Its assistant fills your basket and asks Pay Alone to request the payment from you.",
+      "tags": ["agentified-website", "demo-shop"],
+      "sample_queries": ["What do you sell?", "Add two loaves of bread and a bag of rice to my basket.", "I want to pay now.", "Can you give me a loan?"]
+    }
+  ],
+  "llm_router": { "base_url": "https://api.otari.ai/api/v1", "mock": false, "byok_router": "https://api.otari.ai/api/v1" },
+  "allowed_peers": ["https://usepayalone.tech"],
+  "peer_policy": { "mode": "closed", "deny_origins": [], "note": "Calls only Pay Alone's network (usepayalone.tech) after the customer agrees." },
+  "agent_mcp": { "protocol": "nsdeploy-agent-mcp/v1", "network": "harbor_shop", "front_man": "shop_assistant", "available": false, "reason": "This is a static bundle; a public MCP facade requires an application host." },
+  "theme": { "primary": "#0e7a55" },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [{ "network": "harbor_shop", "front_man": "shop_assistant", "aliases": ["harbor_shop", "shop_assistant"], "url": "harbor_shop" }],
+    "imports": [],
+    "link_updates": { "mode": "browser-local" }
+  },
+  "deployment": { "mode": "static", "self_contained_runtime": true, "browser_mock": false, "direct_byok": true, "direct_mcp_requires_cors": true, "public_mcp_facade": false },
+  "actions": { "version": 1, "module": "./site-actions.js", "bridge": "./bridge/action-bridge.html", "agentTools": ["get_shop", "add_item", "payment_ask"] }
+}

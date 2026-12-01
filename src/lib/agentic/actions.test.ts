@@ -18,8 +18,8 @@ describe("site actions", () => {
   const defs = buildActions(fakePage());
   const byName = Object.fromEntries(defs.map((d) => [d.name, d]));
 
-  it("are exactly the manifest's agentTools, so the build check and the page agree", () => {
-    expect(defs.map((d) => d.name).sort()).toEqual([...manifest.actions.agentTools].sort());
+  it("are the manifest's agentTools, plus the one the bridge shares with other sites (request_payment)", () => {
+    expect([...defs.map((d) => d.name), "request_payment"].sort()).toEqual([...manifest.actions.agentTools].sort());
   });
   it("only request_approval is irreversible (the runtime asks the person first); prepare is a write; the rest read", () => {
     expect(byName.request_approval.effect).toBe("irreversible");

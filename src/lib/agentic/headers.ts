@@ -10,8 +10,18 @@ const PUBLIC_FILES = [
   "/agent/.well-known/nsdeploy-agent.json",
 ];
 
+const SHOP_FILES = [
+  "/agent-shop/agent-manifest.json",
+  "/agent-shop/harbor_shop.network.json",
+  "/agent-shop/links.json",
+  "/agent-shop/agent-mcp.json",
+  "/agent-shop/bridge/agent-manifest.json",
+  "/agent-shop/.well-known/nsdeploy.json",
+  "/agent-shop/.well-known/nsdeploy-agent.json",
+];
+
 export function agentHeaders() {
-  return PUBLIC_FILES.map((source) => ({
+  return [...PUBLIC_FILES, ...SHOP_FILES].map((source) => ({
     source,
     headers: [
       { key: "Access-Control-Allow-Origin", value: "*" },

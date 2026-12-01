@@ -11,14 +11,6 @@ for (const k of ["FIREBASE_API_KEY", "FIREBASE_AUTH_DOMAIN", "FIREBASE_PROJECT_I
 // App Check debug mode must never be baked into a public bundle.
 define["process.env.NEXT_PUBLIC_APPCHECK_DEBUG"] = "undefined";
 
-await build({
-  entryPoints: ["src/lib/agentic/entry.ts"],
-  bundle: true,
-  format: "esm",
-  target: "es2022",
-  minify: true,
-  sourcemap: false,
-  outfile: "public/agent/site-actions.js",
-  define,
-  logLevel: "info",
-});
+const common = { bundle: true, format: "esm", target: "es2022", minify: true, sourcemap: false, define, logLevel: "info" };
+await build({ ...common, entryPoints: ["src/lib/agentic/entry.ts"], outfile: "public/agent/site-actions.js" });
+await build({ ...common, entryPoints: ["src/lib/agentic/bridgeentry.ts"], outfile: "public/agent/bridge/bridge-actions.js" });

@@ -75,7 +75,8 @@
       "history",
       "scam_check",
       "prepare_payment",
-      "request_approval"
+      "request_approval",
+      "request_payment"
     ]
   }
 }

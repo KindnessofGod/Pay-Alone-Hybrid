@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "harbor_shop"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

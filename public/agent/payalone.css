@@ -1,3 +1,6 @@
+@font-face { font-family: Inter; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-weight: 400; font-style: normal; font-display: swap; src: url("/fonts/instrument-serif-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-weight: 400; font-style: italic; font-display: swap; src: url("/fonts/instrument-serif-latin-400-italic.woff2") format("woff2"); }
 /* Pay Alone look for /agent/: same tokens as payalone.tech (calm paper, forest ink, emerald actions, Inter + Instrument Serif). */
 :root {
   --ink: #0d1f19; --ink-2: #44564e; --paper: #ffffff; --bg: #f6f3ec; --line: #e2dccd; --brand: #0e7a55; --brand-strong: #0a5c40;
