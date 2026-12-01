@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "harbor_shop",
+      "front_man": "shop_assistant",
+      "aliases": [
+        "harbor_shop",
+        "shop_assistant"
+      ],
+      "url": "harbor_shop"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pay Alone agent</title>
+  <link rel="stylesheet" href="assistant.css">
+  <link rel="stylesheet" href="payalone.css">
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <nav class="pa-nav" aria-label="Pay Alone"><span class="pa-brand">Pay Alone</span><span class="pa-pill">Test money only. No real money moves.</span></nav>
+  <div class="pa-wrap">
+    <header class="pa-hero">
+      <h1>Pay <em>alone.</em></h1>
+      <p class="pa-lead">Agents can ask for money. Only you can approve it.</p>
+      <p class="pa-sub">Pay Alone is a secure, multilingual AI voice payment layer that lets people who are blind, elderly or can't read make financial transactions safely, with limits, giving them financial autonomy and reducing their risk of fraud.</p>
+      <ol class="pa-steps">
+        <li><b>1</b><span>Ask in your own words. Names and amounts are hidden before any AI sees them.</span></li>
+        <li><b>2</b><span>Pay Alone prepares the payment and checks it with plain code.</span></li>
+        <li><b>3</b><span>You approve on Pay Alone's own screen, with your fingerprint or PIN. Never say your PIN aloud.</span></li>
+      </ol>
+    </header>
+    <main class="pa-card" id="assistant" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading" class="visually-hidden" style="position:absolute;left:-9999px">Ask Pay Alone</h2>
+      <div id="pa-said" class="pa-said" role="status" aria-live="polite" aria-label="What Pay Alone just said">Press the Enter key to hear what you can do here.</div>
+      <p id="assistant-status" class="pa-status" role="status">Connecting the assistant… If this message stays, the assistant could not load.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+      <p class="pa-note">Your messages go to the AI provider you choose in the settings, after names and amounts are hidden. You confirm anything that cannot be undone before it happens.</p>
+    </main>
+  </div>
+</body>
+</html>

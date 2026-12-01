@@ -18,7 +18,7 @@ export const isDemoShopId = (id: string) => id.startsWith(DEMO_SHOP_PREFIX);
 const WEEK_MS = 7 * 86_400_000;
 
 /**
- * True only when the call came from our own /demo page or its shop frame /shop?demo=1 (same-origin Referer) and demo mode is not switched off
+ * True only when the call came from our own /demo page, its shop frame /shop?demo=1, or the agent bridge window /agent/bridge/ (same-origin Referer) and demo mode is not switched off
  * (DEMO_MODE=0). The Referer is a soft check: the real protection is that demo mode relaxes only the self-request
  * rule, and a payment still needs the person's own verified approval.
  */
@@ -31,7 +31,10 @@ export function isDemoContext(reqUrl: string, referer: string | null, env: Recor
     const demoPage = r.pathname === "/demo" || r.pathname === "/demo/";
     // The shop app inside the /demo frame loads /shop?embed=1&demo=1.
     const demoShop = (r.pathname === "/shop" || r.pathname === "/shop/") && r.searchParams.get("demo") === "1";
-    return sameOrigin && (demoPage || demoShop);
+    // The agent bridge window (/agent/bridge/...): a shop agent on another site asked Pay Alone's network for a payment,
+    // and the person confirmed it in this window. Same rule as /demo: only the self-request rule is relaxed.
+    const agentBridge = r.pathname.startsWith("/agent/bridge/");
+    return sameOrigin && (demoPage || demoShop || agentBridge);
   } catch {
     return false;
   }

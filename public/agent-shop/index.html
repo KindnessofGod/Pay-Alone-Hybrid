@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harbor Shop</title>
+  <link rel="stylesheet" href="assistant.css">
+  <link rel="stylesheet" href="payalone.css">
+  <style>
+    .shop-items { list-style: none; padding: 0; margin: 1.5rem 0 0; display: grid; gap: .6rem; max-width: 30rem; }
+    .shop-items li { display: flex; align-items: center; gap: .75rem; background: #fff; border-radius: 16px; padding: .7rem 1rem; box-shadow: var(--shadow); }
+    .shop-items .n { flex: 1; } .shop-items .p { color: var(--ink-2); }
+    .shop-items button, .basket button { min-height: 2.75rem; padding: .4rem 1.1rem; border-radius: 999px; border: 0; background: var(--brand); color: #fff; font: 600 .95rem var(--sans); cursor: pointer; }
+    .basket { margin-top: 1.5rem; max-width: 30rem; font-size: 1rem; }
+    .basket b { font-family: var(--serif); font-weight: 400; font-size: 2rem; }
+  </style>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <nav class="pa-nav" aria-label="Harbor Shop"><span class="pa-brand">Harbor Shop</span><span class="pa-pill">Demo shop. Test money only.</span></nav>
+  <div class="pa-wrap">
+    <header class="pa-hero">
+      <h1>Harbor <em>Shop.</em></h1>
+      <p class="pa-lead">Choose what you need. When you pay, only you approve it, on Pay Alone.</p>
+      <ul class="shop-items" id="items" aria-label="Items for sale"></ul>
+      <div class="basket" id="basket" role="status" aria-live="polite">Your basket is empty.</div>
+    </header>
+    <main class="pa-card" id="assistant" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading" style="position:absolute;left:-9999px">Ask the shop assistant</h2>
+      <div id="pa-said" class="pa-said" role="status" aria-live="polite" aria-label="What the shop just said">Press the Enter key to hear what you can do here.</div>
+      <p id="assistant-status" class="pa-status" role="status">Connecting the assistant… If this message stays, the assistant could not load.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels"><div data-ns-slot="chat"></div><div data-ns-slot="agents"></div></div>
+        <div data-ns-slot="settings"></div>
+      </div>
+      <p class="pa-note">This shop's assistant asks Pay Alone, another site, to request your payment, after you agree on a card. Your messages go to the AI provider you choose in the settings.</p>
+    </main>
+  </div>
+</body>
+</html>

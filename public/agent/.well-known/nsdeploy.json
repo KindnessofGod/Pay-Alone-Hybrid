@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "pay_alone",
+      "front_man": "pay_alone_assistant",
+      "aliases": [
+        "pay_alone",
+        "pay_alone_assistant"
+      ],
+      "url": "pay_alone"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

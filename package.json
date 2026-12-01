@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "next dev",
     "dev:mock": "MOCK_OP=1 next dev",
-    "build": "next build",
+    "build": "npm run build:agent && next build",
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "test:emu": "firebase emulators:exec --only firestore,auth --project pay-alone-hybrid \"vitest run --config vitest.emu.config.mts\""
+    "test:emu": "firebase emulators:exec --only firestore,auth --project pay-alone-hybrid \"vitest run --config vitest.emu.config.mts\"",
+    "build:agent": "node scripts/build-agent.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -30,6 +31,7 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
     "firebase-tools": "^15.37.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
