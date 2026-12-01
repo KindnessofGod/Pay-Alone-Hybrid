@@ -38,7 +38,7 @@ p{margin:.4rem 0;color:var(--ink-2)}
 button{min-height:3rem;padding:.6rem 1.4rem;border-radius:999px;border:0;background:var(--brand);color:#fff;font:600 1rem Inter,system-ui,sans-serif;cursor:pointer;margin:.75rem .5rem 0 0}
 button:hover{background:var(--brand-strong)}
 button.no{background:transparent;color:var(--ink);border:1.5px solid var(--ink-2)}
-:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+:focus-visible{outline:3px solid #2563eb;outline-offset:2px}h1:focus-visible{outline:none}
 `;
 
 function screen(...kids: HTMLElement[]): HTMLElement {
@@ -94,28 +94,34 @@ function confirmWindow(caller: string, r: PaymentRequest): Promise<boolean> {
   });
 }
 
-function resultWindow(ok: boolean, reason: string): void {
-  const h = el("h1", ok ? "Request sent" : "Nothing was sent");
-  h.tabIndex = -1;
-  const msg = ok
-    ? "Open Pay Alone to approve it with your fingerprint or PIN. Nothing is paid until you do."
-    : reason === "cancelled"
-      ? "You chose not now. Nothing was sent and nothing was paid."
-      : "Pay Alone could not send the request. Nothing was paid. You can close this window and try again.";
-  const kids: HTMLElement[] = [el("span", "Test money only. No real money moves.", "pill"), h, el("p", msg)];
-  if (ok) {
-    const open = el("button", "Open Pay Alone");
-    open.addEventListener("click", () => (window.location.href = "/"));
-    window.addEventListener("keydown", (e) => e.key === "Enter" && (window.location.href = "/"), { once: true });
-    kids.push(el("p", "Press Enter to open Pay Alone.", "keys"), open);
-  } else {
-    const close = el("button", "Close this window");
-    close.addEventListener("click", () => window.close());
-    kids.push(close);
-  }
-  screen(...kids);
-  h.focus();
-  speak(`${ok ? "Request sent." : "Nothing was sent."} ${msg}`);
+/** Shows what happened and WAITS for the person: the calling site closes this window as soon as the action returns. */
+function resultWindow(ok: boolean, reason: string): Promise<void> {
+  return new Promise((resolve) => {
+    const h = el("h1", ok ? "Request sent" : "Nothing was sent");
+    h.tabIndex = -1;
+    const msg = ok
+      ? "Open Pay Alone to approve it with your fingerprint or PIN. Nothing is paid until you do."
+      : reason === "cancelled"
+        ? "You chose not now. Nothing was sent and nothing was paid."
+        : "Pay Alone could not send the request. Nothing was paid. You can close this window and try again.";
+    const btn = el("button", ok ? "Open Pay Alone" : "Close this window");
+    const finish = () => {
+      window.removeEventListener("keydown", onKey);
+      if (ok) window.open("/", "_blank");
+      resolve();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish();
+      }
+    };
+    btn.addEventListener("click", finish);
+    window.addEventListener("keydown", onKey);
+    screen(el("span", "Test money only. No real money moves.", "pill"), h, el("p", msg), el("p", `Press Enter to ${ok ? "open Pay Alone" : "close this window"}.`, "keys"), btn);
+    h.focus();
+    speak(`${ok ? "Request sent." : "Nothing was sent."} ${msg} Press Enter to ${ok ? "open Pay Alone" : "close this window"}.`);
+  });
 }
 
 export function registerActions(actions: { register: (def: unknown) => void }): void {
@@ -132,9 +138,9 @@ export function registerActions(actions: { register: (def: unknown) => void }): 
       additionalProperties: false,
       required: ["amountMinor", "payee", "reference"],
       properties: {
-        amountMinor: { type: "string", pattern: "^[1-9][0-9]{0,14}$", description: "Amount in kobo as a string of digits, so 2,000 naira is \"200000\"." },
+        amountMinor: { type: "string", minLength: 1, maxLength: 15, description: "Amount in kobo as a string of digits, so 2,000 naira is \"200000\"." },
         payee: { type: "string", minLength: 1, maxLength: 40, description: "The shop's name." },
-        reference: { type: "string", pattern: "^[A-Za-z0-9._-]{1,40}$", description: "The shop's order reference, such as order-41." },
+        reference: { type: "string", minLength: 1, maxLength: 40, description: "The shop's order reference, such as order-41." },
       },
     },
     execute: async (args: unknown, context?: { callerOrigin?: string }) => {
@@ -151,7 +157,7 @@ export function registerActions(actions: { register: (def: unknown) => void }): 
         },
         args,
       );
-      if (result.ok || lastRequest || result.reason === "cancelled") resultWindow(result.ok, result.ok ? "" : result.reason);
+      if (result.ok || lastRequest || result.reason === "cancelled") await resultWindow(result.ok, result.ok ? "" : result.reason);
       return result;
     },
   });

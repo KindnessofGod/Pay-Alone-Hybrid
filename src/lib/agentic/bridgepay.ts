@@ -36,7 +36,9 @@ export async function requestPayment(deps: BridgePayDeps, raw: unknown): Promise
     const req = ask.request as { id?: unknown; ref?: unknown } | undefined;
     if (!ask.ok || !req || typeof req.id !== "string" || typeof req.ref !== "string") return { ok: false, reason: ask.reason ?? "network" };
     return { ok: true, requestId: req.id, ref: req.ref, status: "waiting_for_approval" };
-  } catch {
+  } catch (e) {
+    // Detailed logging for debugging: the error text only, never the request, pay code or amount.
+    console.error("[pay-alone agent] request_payment failed:", e instanceof Error ? e.message : String(e));
     return { ok: false, reason: "network" };
   }
 }

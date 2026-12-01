@@ -53,3 +53,24 @@ describe("site actions", () => {
     expect(byName.get_limit.description).toMatch(/already (shown|said|spoken)|do not repeat/i);
   });
 });
+
+describe("schemas use only keywords the runtime supports (it refuses others, e.g. pattern)", () => {
+  const ALLOWED = new Set(["type", "properties", "required", "additionalProperties", "description", "enum", "minLength", "maxLength", "minimum", "maximum", "items", "default"]);
+  const walk = (o: unknown, bad: string[] = []): string[] => {
+    if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { if (!ALLOWED.has(k) && Number.isNaN(Number(k)) && !/^[a-zA-Z]+$/.test(k)) bad.push(k); walk(v, bad); }
+    return bad;
+  };
+  it("page actions", () => {
+    for (const d of buildActions(fakePage())) {
+      const keys: string[] = [];
+      const visit = (s: Record<string, unknown>) => { for (const [k, v] of Object.entries(s)) { keys.push(k); if (k === "properties" && v && typeof v === "object") for (const p of Object.values(v)) visit(p as Record<string, unknown>); } };
+      visit(d.inputSchema);
+      expect(keys.filter((k) => !ALLOWED.has(k))).toEqual([]);
+    }
+    void walk;
+  });
+  it("the bridge action source has no pattern keyword", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/lib/agentic/bridgeentry.ts", "utf8")).not.toMatch(/\bpattern\s*:/);
+  });
+});
