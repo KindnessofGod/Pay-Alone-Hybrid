@@ -41,3 +41,6 @@ export const page = new PayAlonePage({
 export function registerActions(actions: { register: (def: unknown) => void }): void {
   for (const def of buildActions(page)) actions.register(def);
 }
+
+export { guardEngine } from "./engineguard";
+export { say as speak };

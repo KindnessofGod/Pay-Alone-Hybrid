@@ -30,7 +30,7 @@ export type Delivered = { ok: true; delivered: "shown_and_spoken" } | { ok: fals
 export type PrepareResult = { ok: true; waitingForApproval: true; version: number } | { ok: false; reason: Exclude<CheckReason, "not_send" | "payee_not_said"> | "nothing_heard" | "payee_not_said" };
 export type ApprovalResult = { ok: true; opened: "approval_screen" } | { ok: false; reason: "nothing_prepared" | "stale_version" };
 
-const NEVER_SAY_PIN = "Please never say your PIN, password or card number out loud. I did not keep it. You will type your PIN on the Pay Alone keypad.";
+export const NEVER_SAY_PIN = "Please never say your PIN, password or card number out loud. I did not keep it. You will type your PIN on the Pay Alone keypad.";
 const NOTHING_HEARD: PrepareResult = { ok: false, reason: "nothing_heard" };
 
 export class PayAlonePage {
