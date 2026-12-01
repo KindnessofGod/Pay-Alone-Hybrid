@@ -26,7 +26,7 @@ export class AssistantMount {
       guardEngine(booted.engine, page);
       AssistantMount.defaultReview = booted.engine.onActionConfirm;
       booted.engine.onActionConfirm = AssistantMount.review;
-      const needsKey = !booted.engine.mockLLM && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
+      const needsKey = !booted.engine.mockLLM && !booted.engine.publisherFundedLLM && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
       status.textContent = needsKey ? "Assistant needs your AI provider key. Add it in AI model settings below." : "Assistant connected to this page.";
       if (!needsKey) AssistantMount.greet();
       speak(needsKey ? "This page needs an AI provider key before it can chat. Press Tab to reach the settings." : "Pay Alone is ready. Type your request and press Enter.");
