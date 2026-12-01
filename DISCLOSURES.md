@@ -30,3 +30,10 @@ Both run on the device. Gemini Nano (Firebase AI Logic, `ONLY_ON_DEVICE`, never 
 
 ## Saved conversations (test version)
 At the owner's request, conversations (the person's words as transcribed, and the app's replies) are stored on the server in Firestore (`conversations`, server only) so the owner can read them. PINs and secrets are never stored: every text goes through the spoken-PIN tripwire first, long digit runs (4 or more, unless followed by an amount word such as naira) are hidden, and long token-like strings are hidden. This replaces the earlier rule that no sentences are logged; the start screen tells people. The reader is `GET /api/admin/conversations?key=...`, protected by env `ADMIN_READ_KEY` (404 when unset). Audio is never stored.
+
+## Agentic Web Challenge entry
+- Reused: the Pay Alone payment code, redaction, PIN tripwire and server approval from this repo. The agent browser runtime in `public/agent/runtime/` and `public/agent-shop/runtime/` is copied unchanged from cognizant-ai-labs/agentic-web (Apache-2.0).
+- New: agent network files, site actions, the Harbor Shop demo site, the bridge `request_payment` action, and the tests and scripts that check them.
+- Simulated: Harbor Shop is a demo shop. Payments use the Open Payments test network with test money. The end-to-end scripts use a scripted model, not a live one.
+- AI coding assistance: written with Claude Code, reviewed and run by the owner.
+- Fonts: Inter and Instrument Serif, SIL Open Font License, served from this site. No Google Fonts.
