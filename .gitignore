@@ -12,3 +12,4 @@ next-env.d.ts
 *.tsbuildinfo
 firestore-debug.log
 *-debug.log
+public/agent/site-actions.js
