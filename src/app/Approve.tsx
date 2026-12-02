@@ -18,6 +18,7 @@ import { saveResume } from "@/lib/ui/resume";
 import type { Strip } from "@/lib/hybrid/strip";
 import { HybridStrip } from "./dash";
 import { DEMO_CONTACTS, accountLine } from "@/lib/demo/contacts";
+import { click, keyFeedback } from "@/lib/ui/keyclick";
 import { FingerprintIcon, FingerprintWait, PayCard, ReceiptCard } from "./ui";
 
 type Phase = "connect" | "starting" | "set_pin" | "confirm_pin" | "pin" | "offer_pin" | "sending" | "done" | "stopped";
@@ -440,20 +441,20 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // The keypad speaks how MANY digits are typed, never which. One short phrase, after a short pause in typing.
+  // The keypad clicks on each key, like a phone (Kindness, 2 Dec: a spoken "1 digit, 2 digits" lagged behind fast typing).
+  // It never says which digits or how many.
   const counted = useRef(0);
   const justSent = useRef(false);
   useEffect(() => {
     const n = pin.length;
-    if (n === counted.current) return;
+    const before = counted.current;
+    if (n === before) return;
     counted.current = n;
     if (justSent.current) {
       justSent.current = false;
       return;
     }
-    const t = setTimeout(() => void speak(S.digits(n)).catch(() => undefined), 350);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    click(keyFeedback(before, n));
   }, [pin]);
 
   const typing = phase === "set_pin" || phase === "confirm_pin" || phase === "pin" || phase === "offer_pin";
