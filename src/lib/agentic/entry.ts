@@ -13,8 +13,25 @@ const contacts = DEMO_CONTACTS.map((c) => ({ ...c }));
 function say(text: string): void {
   const box = document.getElementById("pa-said");
   if (box) box.textContent = text;
+  // The page's own answer (names, limit, receipts) stays in its own box, so the AI's later reply cannot replace it.
+  const facts = document.getElementById("pa-facts");
+  if (facts) {
+    facts.textContent = text;
+    facts.hidden = false;
+  }
   try {
     window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  } catch {
+    /* the text is on screen */
+  }
+}
+
+/** Speaks the AI's reply. It does not cut off a sentence the page is still reading (queued after it) and never touches the facts box. */
+function speakReply(text: string): void {
+  const box = document.getElementById("pa-said");
+  if (box) box.textContent = text;
+  try {
     window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
   } catch {
     /* the text is on screen */
@@ -51,7 +68,7 @@ export function watchReplies(ignoreText: string): void {
   const msgs = document.getElementById("ns-msgs");
   if (!msgs) return;
   const speaker = createReplySpeaker({
-    say,
+    say: speakReply,
     schedule: (fn, ms) => window.setTimeout(fn, ms),
     cancel: (h) => window.clearTimeout(h as number),
     settleMs: 900,

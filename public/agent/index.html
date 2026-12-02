@@ -24,7 +24,10 @@
     </header>
     <main class="pa-card" id="assistant" aria-labelledby="assistant-heading">
       <h2 id="assistant-heading" class="visually-hidden" style="position:absolute;left:-9999px">Ask Pay Alone</h2>
-      <div id="pa-said" class="pa-said" role="status" aria-live="polite" aria-label="What Pay Alone just said">Press the Enter key to hear what you can do here.</div>
+      <div class="pa-sticky">
+        <div id="pa-said" class="pa-said" role="status" aria-live="polite" aria-label="What Pay Alone just said">Press the Enter key to hear what you can do here.</div>
+        <div id="pa-facts" class="pa-said pa-facts" role="status" aria-live="polite" aria-label="What Pay Alone read out from your own details" hidden></div>
+      </div>
       <p id="assistant-status" class="pa-status" role="status">Connecting the assistant… If this message stays, the assistant could not load.</p>
       <div id="agent-app">
         <div data-ns-slot="header"></div>
