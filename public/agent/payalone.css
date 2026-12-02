@@ -28,7 +28,9 @@ body { margin: 0; background: linear-gradient(180deg, #e8f1e3 0%, #f4f8f1 45%, #
 .pa-steps b { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--sage); color: #2a4a12; display: grid; place-items: center; font-size: .85rem; }
 
 .pa-card { background: var(--paper); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.25rem; }
-.pa-said { position: sticky; top: .5rem; z-index: 5; box-shadow: 0 2px 10px rgba(0,0,0,.08); display: flex; gap: .75rem; align-items: flex-start; padding: .9rem 1rem; margin: 0 0 1rem; border-radius: 16px; background: #f4f8f1; border: 1px solid var(--line); min-height: 3.2rem; font-size: 1rem; }
+.pa-sticky { position: sticky; top: .5rem; z-index: 5; margin: 0 0 1rem; display: grid; gap: .5rem; box-shadow: 0 2px 10px rgba(0,0,0,.08); border-radius: 16px; }
+.pa-said { display: flex; gap: .75rem; align-items: flex-start; padding: .9rem 1rem; margin: 0; border-radius: 16px; background: #f4f8f1; border: 1px solid var(--line); min-height: 3.2rem; font-size: 1rem; }
+.pa-facts { background: #fff; border-color: var(--brand); font-weight: 600; }
 .pa-said::before { content: ""; flex: none; width: .65rem; height: .65rem; margin-top: .5rem; border-radius: 50%; background: var(--brand); }
 .pa-status { color: var(--ink-2); font-size: .9rem; margin: 0 0 .75rem; }
 .pa-note { color: var(--ink-2); font-size: .88rem; margin: .75rem 0 0; }
