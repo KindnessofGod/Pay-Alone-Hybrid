@@ -14,6 +14,7 @@ export interface ProxyConfig {
   now: () => number;
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   log?: (message: string) => void;
+  retryDelayMs?: number;
 }
 export interface ProxyRequest { body: string; ip: string; origin: string | null; headers: Record<string, string> }
 export interface ProxyReply { status: number; contentType: string; text?: string; stream?: ReadableStream<Uint8Array> | null }
@@ -61,16 +62,25 @@ export function createLlmProxy(cfg: ProxyConfig) {
     used += 1;
 
     const out = { ...parsed, max_tokens: Math.min(Number(parsed.max_tokens) || cfg.maxTokens, cfg.maxTokens) };
-    let res: Response;
-    try {
-      res = await cfg.fetch(`${cfg.upstream.replace(/\/$/, "")}/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${cfg.key}` },
-        body: JSON.stringify(out),
-      });
-    } catch {
-      return plain(502, "The model service could not be reached. Please try again, or add your own key in AI model settings.");
+    let res: Response | null = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        res = await cfg.fetch(`${cfg.upstream.replace(/\/$/, "")}/chat/completions`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${cfg.key}` },
+          body: JSON.stringify(out),
+        });
+      } catch {
+        res = null;
+      }
+      // Only a failure before any answer streams is retried, and only server-side ones.
+      if (res && (res.ok || res.status < 500)) break;
+      if (attempt < 3) {
+        if (res) cfg.log?.(`llm proxy: upstream ${res.status}, retry ${attempt}`);
+        await new Promise((r) => setTimeout(r, cfg.retryDelayMs ?? 400));
+      }
     }
+    if (!res) return plain(502, "The model service could not be reached. Please try again, or add your own key in AI model settings.");
     if (!res.ok) {
       let snippet = "";
       try { snippet = (await res.text()).slice(0, 300).split(cfg.key).join("[key]"); } catch { /* no body */ }
