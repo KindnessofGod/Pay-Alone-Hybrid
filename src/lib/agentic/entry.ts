@@ -5,6 +5,7 @@ import { api, remoteSettings } from "../firebase/client";
 import { buildActions } from "./actions";
 import { writeHandoff } from "./handoff";
 import { PayAlonePage } from "./page";
+import { createReplySpeaker } from "./replyspeaker";
 
 const contacts = DEMO_CONTACTS.map((c) => ({ ...c }));
 
@@ -44,3 +45,28 @@ export function registerActions(actions: { register: (def: unknown) => void }): 
 
 export { guardEngine } from "./engineguard";
 export { say as speak };
+
+/** Speaks the assistant's replies aloud with the app's own voice. `ignoreText` is text the page already speaks (the greeting). */
+export function watchReplies(ignoreText: string): void {
+  const msgs = document.getElementById("ns-msgs");
+  if (!msgs) return;
+  const speaker = createReplySpeaker({
+    say,
+    schedule: (fn, ms) => window.setTimeout(fn, ms),
+    cancel: (h) => window.clearTimeout(h as number),
+    settleMs: 900,
+  });
+  speaker.ignore(ignoreText);
+  const latest = () => {
+    const bots = msgs.querySelectorAll(".ns-msg.bot");
+    return bots.length ? (bots[bots.length - 1].textContent ?? "") : "";
+  };
+  new MutationObserver(() => speaker.botText(latest())).observe(msgs, { childList: true, subtree: true, characterData: true });
+  const input = document.getElementById("ns-input");
+  input?.addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Enter" && !(e as KeyboardEvent).shiftKey && (input as HTMLInputElement).value.trim()) speaker.sent();
+  });
+  document.getElementById("ns-send")?.addEventListener("click", () => {
+    if ((input as HTMLInputElement | null)?.value.trim()) speaker.sent();
+  });
+}
