@@ -19,7 +19,12 @@ export interface ProxyConfig {
 export interface ProxyRequest { body: string; ip: string; origin: string | null; headers: Record<string, string> }
 export interface ProxyReply { status: number; contentType: string; text?: string; stream?: ReadableStream<Uint8Array> | null }
 
-const ATTEMPTS = 5; // the provider fails about half of identical calls; five tries make a whole turn fail rarely
+// The provider fails about half of identical calls, sometimes for several seconds in a row ("All upstream
+// providers failed"), so tries back off: 0.5, 1, 2, 4, 4, 4 s (15.5 s at most, inside the 60 s limit).
+const ATTEMPTS = 7;
+export function retryDelay(attempt: number, baseMs: number): number {
+  return Math.min(baseMs * 2 ** (attempt - 1), 4000);
+}
 const OWN_KEY = "Today's free allowance on this site is used up. To keep going, add your own key in AI model settings.";
 
 export function createLlmProxy(cfg: ProxyConfig) {
@@ -78,7 +83,7 @@ export function createLlmProxy(cfg: ProxyConfig) {
       if (res && (res.ok || res.status < 500)) break;
       if (attempt < ATTEMPTS) {
         if (res) cfg.log?.(`llm proxy: upstream ${res.status}, retry ${attempt}`);
-        await new Promise((r) => setTimeout(r, cfg.retryDelayMs ?? 400));
+        await new Promise((r) => setTimeout(r, retryDelay(attempt, cfg.retryDelayMs ?? 500)));
       }
     }
     if (!res) return plain(502, "The model service could not be reached. Please try again, or add your own key in AI model settings.");
