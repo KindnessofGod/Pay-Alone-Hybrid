@@ -149,3 +149,15 @@ describe("scamRules: more real phrasings", () => {
     for (const t of ["send 5000 naira to Tunde now", "read my last receipt", "send me my receipt", "what is my pay code"]) expect(scamRules(t)).toBe("none");
   });
 });
+
+describe("prize that needs money to claim (no fee word)", () => {
+  it("flags 'you won a prize, send 5000 naira to claim it'", () => {
+    expect(scamRules("Is this message a scam: you won a prize, send 5000 naira to claim it")).toBe("prize_fee");
+    expect(scamRules("you have won a lottery, transfer money to collect it")).toBe("prize_fee");
+  });
+  it("leaves ordinary talk alone", () => {
+    expect(scamRules("I won a prize at school today")).toBe("none");
+    expect(scamRules("send 5000 naira to Tunde")).toBe("none");
+    expect(scamRules("I want to claim my refund at the shop")).toBe("none");
+  });
+});
