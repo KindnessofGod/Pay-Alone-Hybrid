@@ -13,6 +13,7 @@ export interface ProxyConfig {
   dailyCap: number;
   now: () => number;
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  log?: (message: string) => void;
 }
 export interface ProxyRequest { body: string; ip: string; origin: string | null; headers: Record<string, string> }
 export interface ProxyReply { status: number; contentType: string; text?: string; stream?: ReadableStream<Uint8Array> | null }
@@ -70,7 +71,12 @@ export function createLlmProxy(cfg: ProxyConfig) {
     } catch {
       return plain(502, "The model service could not be reached. Please try again, or add your own key in AI model settings.");
     }
-    if (!res.ok) return plain(502, "The model service refused the request. Please try again, or add your own key in AI model settings.");
+    if (!res.ok) {
+      let snippet = "";
+      try { snippet = (await res.text()).slice(0, 300).split(cfg.key).join("[key]"); } catch { /* no body */ }
+      cfg.log?.(`llm proxy: upstream ${res.status} ${snippet}`);
+      return plain(502, "The model service refused the request. Please try again, or add your own key in AI model settings.");
+    }
     return { status: 200, contentType: res.headers.get("content-type") ?? "text/event-stream", stream: res.body };
   }
 

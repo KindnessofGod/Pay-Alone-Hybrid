@@ -68,6 +68,18 @@ describe("llm proxy", () => {
     tick(25 * 3600_000);
     expect((await proxy.chat(req(body()))).status).toBe(200);
   });
+  it("logs the upstream status and a short snippet when the provider refuses, never the key", async () => {
+    const logs: string[] = [];
+    const { proxy } = make({
+      log: (m) => logs.push(m),
+      fetch: async () => new Response('{"error":{"message":"bad tools schema"}}', { status: 400 }),
+    });
+    const r = await proxy.chat(req(body()));
+    expect(r.status).toBe(502);
+    expect(logs.join(" ")).toMatch(/400/);
+    expect(logs.join(" ")).toMatch(/bad tools schema/);
+    expect(logs.join(" ")).not.toContain("SERVER-KEY");
+  });
   it("says so in plain text when no key is set, and never calls out", async () => {
     const { proxy, calls } = make({ key: "" });
     const r = await proxy.chat(req(body()));

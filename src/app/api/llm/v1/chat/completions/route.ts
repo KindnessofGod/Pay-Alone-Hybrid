@@ -16,6 +16,7 @@ const proxy = createLlmProxy({
   dailyCap: Number(process.env.AGENT_LLM_DAILY_CAP) || 400,
   now: () => Date.now(),
   fetch: (url, init) => fetch(url, init),
+  log: (m) => console.error(m),
 });
 
 export function OPTIONS(req: Request) {

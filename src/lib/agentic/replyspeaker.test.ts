@@ -40,6 +40,12 @@ describe("reply speaker (no silent screens)", () => {
     flush();
     expect(said).toEqual([]);
   });
+  it("does not speak the runtime's progress line", () => {
+    const { s, said, flush } = make();
+    s.botText("Pay Alone Assistant is working…");
+    flush();
+    expect(said).toEqual([]);
+  });
   it("says the person is waiting when they send, and keeps replies short", () => {
     const { s, said, flush } = make();
     s.sent();
