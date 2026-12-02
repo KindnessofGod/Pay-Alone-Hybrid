@@ -8,11 +8,12 @@ import { api } from "@/lib/firebase/client";
 import { stopListening } from "@/lib/hybrid/listen";
 import { stringsFor, type LangCode } from "@/lib/hybrid/languages";
 import { approvalMessage } from "@/lib/ui/messages";
-import { PIN_COUNT_DELAY_MS, pinKey, pinPress } from "@/lib/ui/pinpad";
+import { pinKey, pinPress } from "@/lib/ui/pinpad";
 import { reportEvent } from "@/lib/firebase/client";
 import { isSkip, passkeyFailure, setupNext, startKey, type SetupEvent, type SetupStep } from "@/lib/ui/voiceflow";
 import { endCloseMs, GUIDE, WAITS, whenSlow, withKeys } from "@/lib/ui/guide";
 import { SetupView } from "./ui";
+import { click, keyFeedback } from "@/lib/ui/keyclick";
 
 interface Props {
   speak(text: string): Promise<void>;
@@ -79,15 +80,14 @@ export default function Setup({ speak, lang, listen, onClose }: Props) {
   const justSent = useRef(false);
   useEffect(() => {
     const n = pin.length;
-    if (n === counted.current) return;
+    const before = counted.current;
+    if (n === before) return;
     counted.current = n;
     if (justSent.current) {
       justSent.current = false;
       return;
     }
-    const t = setTimeout(() => void speak(S.digits(n)).catch(() => undefined), PIN_COUNT_DELAY_MS);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    click(keyFeedback(before, n)); // a click per key, like a phone; nothing spoken while typing
   }, [pin]);
 
   const abortCeremony = () => void import("@simplewebauthn/browser").then((m) => m.WebAuthnAbortService.cancelCeremony()).catch(() => undefined);
