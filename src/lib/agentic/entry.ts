@@ -43,6 +43,13 @@ export const page = new PayAlonePage({
   contacts,
   limitMinor: async () => (await remoteSettings()).limitMinor,
   say,
+  showList: (lines) => {
+    const facts = document.getElementById("pa-facts");
+    if (facts) {
+      facts.textContent = lines.join("\n");
+      facts.hidden = false;
+    }
+  },
   writeHandoff: (h) => {
     try {
       writeHandoff(window.localStorage, h, Date.now());

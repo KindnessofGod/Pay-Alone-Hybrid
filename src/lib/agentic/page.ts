@@ -9,13 +9,16 @@ import { yesNo } from "../hybrid/confirm";
 import { scamRules, scamWarning } from "../hybrid/scamcheck";
 import { receiptSentence, type ReceiptView } from "../ui/history";
 import { guardUserMessage, type Guarded } from "./guard";
+import { accountLine, voiceLine, type ContactDetails } from "../demo/contacts";
 
 type ApiResult = { ok: boolean; reason?: string; [k: string]: unknown };
 
 export interface PageDeps {
   /** Calls one of our API routes as the signed-in person (src/lib/firebase/client.ts api()). */
   api: (path: string, body: unknown) => Promise<ApiResult>;
-  contacts: Contact[];
+  contacts: (Contact & Omit<ContactDetails, "name">)[];
+  /** Shows a list on screen, one line per row (the contacts with their bank details). */
+  showList?: (lines: string[]) => void;
   /** The spending limit in naira kobo, from Remote Config. */
   limitMinor: () => Promise<string>;
   /** Shows and speaks one of OUR sentences to the person. */
@@ -92,9 +95,15 @@ export class PayAlonePage {
 
   /** The saved names are said by the page itself. The agents only learn that it was said, never the names. */
   listContacts(): { ok: true; delivered: "shown_and_spoken" } {
-    const names = this.deps.contacts.map((c) => c.name);
-    const list = names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-    this.deps.say(names.length === 0 ? "You have no saved contacts yet." : `Your saved contacts are ${list}. Tell me who to send to and how much.`);
+    const cs = this.deps.contacts;
+    if (cs.length === 0) {
+      this.deps.say("You have no saved contacts yet.");
+      return { ok: true, delivered: "shown_and_spoken" };
+    }
+    const parts = cs.map((c) => voiceLine(c));
+    const list = parts.length === 1 ? parts[0] : parts.length === 2 ? parts.join(", and ") : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+    this.deps.say(`Your saved contacts are ${list}. The full details are on screen.${cs.some((c) => c.demo) ? " These are demo contacts." : ""}`);
+    this.deps.showList?.(cs.map((c) => `${c.name}: ${accountLine(c)}`)); // after say(), which writes the spoken sentence into the same box
     return { ok: true, delivered: "shown_and_spoken" };
   }
 

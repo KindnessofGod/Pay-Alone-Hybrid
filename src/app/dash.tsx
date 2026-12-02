@@ -1,6 +1,7 @@
 // The customer home screen in the original Pay Alone look: dark icon rail, board of cards, lit voice panel.
 // Presentational only: page.tsx passes real data in, /design-preview passes fixed SAMPLE props.
 import type { Strip } from "@/lib/hybrid/strip";
+import { accountLine } from "@/lib/demo/contacts";
 import { useEffect, type ReactNode, type Ref } from "react";
 import { bigAmount } from "@/lib/ui/amountview";
 import { type Amount } from "@/lib/money";
@@ -169,7 +170,7 @@ export function SpentCard({ week, limitPct }: { week: WeekBars; limitPct: number
   );
 }
 
-export function PeopleCard({ contacts, onSend }: { contacts: readonly { id: string; name: string }[]; onSend?: () => void }) {
+export function PeopleCard({ contacts, onSend }: { contacts: readonly { id: string; name: string; bank?: string; account?: string; demo?: boolean }[]; onSend?: () => void }) {
   return (
     <div className="card" id="people">
       <div className="card-head2"><b>People you pay</b><span className="muted tiny">Test contacts · simulated</span></div>
@@ -178,7 +179,7 @@ export function PeopleCard({ contacts, onSend }: { contacts: readonly { id: stri
           <div key={c.id} className="person">
             <Avatar name={c.name} size={56} />
             <b>{c.name}</b>
-            <span>Saved contact</span>
+            <span>{c.bank && c.account ? accountLine(c) : "Saved contact"}</span>
           </div>
         ))}
         <button type="button" className="person add" onClick={onSend} aria-label="Send money by voice">
