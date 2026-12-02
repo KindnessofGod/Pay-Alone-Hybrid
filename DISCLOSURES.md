@@ -31,6 +31,8 @@ Both run on the device. Gemini Nano (Firebase AI Logic, `ONLY_ON_DEVICE`, never 
 ## Saved conversations (test version)
 At the owner's request, conversations (the person's words as transcribed, and the app's replies) are stored on the server in Firestore (`conversations`, server only) so the owner can read them. PINs and secrets are never stored: every text goes through the spoken-PIN tripwire first, long digit runs (4 or more, unless followed by an amount word such as naira) are hidden, and long token-like strings are hidden. This replaces the earlier rule that no sentences are logged; the start screen tells people. The reader is `GET /api/admin/conversations?key=...`, protected by env `ADMIN_READ_KEY` (404 when unset). Audio is never stored.
 
+## Bank rail (Safe Haven MFB sandbox)
+A client for Safe Haven MFB's sandbox API (`src/lib/rails/safehaven.ts`) is built and unit-tested against a fake bank. It is not connected to the payment flow yet and has not been run against the real sandbox. No real money has moved through it. Safe Haven, a licensed bank, would hold any money; Pay Alone never does.
 ## Agentic Web Challenge entry
 - Reused: the Pay Alone payment code, redaction, PIN tripwire and server approval from this repo. The agent browser runtime in `public/agent/runtime/` and `public/agent-shop/runtime/` is copied unchanged from cognizant-ai-labs/agentic-web (Apache-2.0).
 - New: agent network files, site actions, the Harbor Shop demo site, the bridge `request_payment` action, and the tests and scripts that check them.
