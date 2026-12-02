@@ -49,6 +49,7 @@ Voice payments for people who cannot use a banking screen: blind and low-vision 
 | Contacts (Mama Ade, Tunde, Chidi Okafor) | **Simulated** test list |
 | Wallet connection and weekly spending limit (Open Payments grant, consent on the wallet's own page) | Implemented in code and unit-tested with fake wallets; **live only when the `RECEIVER_*` and `PAYER_*` keys are set**, otherwise not available |
 | Quote and payment on the Interledger test wallet (USD test money; the naira amount is converted at the CBN rate of 16 Nov, display only; all three contacts pay one receiver wallet) | Implemented for the real rail when both wallets are configured; **Simulated** (no money moves, receipt says SIMULATED) when they are not |
+| Nigerian bank rail on Safe Haven MFB sandbox (name check, transfer, status): client, token signing and 202 "processing" handling are implemented and unit-tested against a fake bank | **Not yet wired into the payment flow and not yet run against the real sandbox**; no real naira has moved. Off unless the `SAFEHAVEN_*` settings exist |
 | Approve with fingerprint (passkey), PIN as backup: Windows Hello or a phone, user verification required; adding one needs the current PIN; the server checks the signature and the counter | Implemented (server flow tested with a software authenticator; **not yet tried on a real device**) |
 
 ## Conversation
