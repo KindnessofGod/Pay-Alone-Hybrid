@@ -26,6 +26,8 @@ const HELPER_WILL = /\b(?:card|pin|password)\b.*\b(?:he|she|they)(?:'ll|’ll| w
 const ASK_FOR = /\b(?:send|give|tell|share|read|forward)\s+(?:me|us|him|her|them)\s+(?:the\s+|your\s+|that\s+)?(?:\w+\s+){0,2}(?:pin|password|passcode|otp|code|cvv|token|card number|bvn)\b/i;
 const PRIZE = /\b(?:won|win|winner|prize|lottery|jackpot|reward|inheritance|grant|gift)\b/i;
 const FEE = /\b(?:fee|fees|pay first|first pay|must pay|transfer first|send first|processing|clearance|tax|delivery charge)\b/i;
+const CLAIM = /\b(?:claim|collect|receive|release|unlock)\b/i;
+const PAY_OUT = /\b(?:send|pay|transfer|deposit)\b/i;
 const BLOCKED = /\b(?:blocked|suspended|frozen|locked|closed|deactivated)\b/i;
 const MUST = /\b(?:must|have to|has to|need to|or else|otherwise)\b/i;
 const URGENT = /\b(?:now|immediately|urgent|urgently|quickly|right away|within \d+ (?:minutes?|hours?))\b/i;
@@ -42,7 +44,7 @@ export function scamRules(text: string): ScamCategory {
   if (!t.trim()) return "none";
   if (HELPER.test(t) || HELPER_WILL.test(t)) return "helper_takeover";
   if ((SECRET_WORD.test(t) && THIRD.test(t)) || ASK_FOR.test(t)) return "secret_request";
-  if (PRIZE.test(t) && FEE.test(t)) return "prize_fee"; // a prize that needs a fee first is a scam, whoever tells it
+  if (PRIZE.test(t) && (FEE.test(t) || (CLAIM.test(t) && PAY_OUT.test(t)))) return "prize_fee"; // a prize that needs a fee first is a scam, whoever tells it
   if (THIRD.test(t) && ((BLOCKED.test(t) && /\b(account|card|wallet|sim|line)\b/i.test(t)) || (MUST.test(t) && URGENT.test(t)))) return "pressure";
   if (CONTACTED.test(t) && ORG.test(t) && THIRD.test(t)) return "impersonation";
   return "none";

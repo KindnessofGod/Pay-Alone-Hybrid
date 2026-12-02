@@ -1,7 +1,7 @@
 // Mounts the Pay Alone assistant (spec skill: agentify-website templates/site.js, adapted).
 // Every message passes the page's guard first (guardEngine): a spoken PIN is stopped and names and amounts
 // are hidden before the runtime sees anything. Every dialog speaks and says which key to press.
-import { guardEngine, speak } from "./site-actions.js";
+import { guardEngine, speak, watchReplies } from "./site-actions.js";
 import { page } from "./site-actions.js";
 
 export class AssistantMount {
@@ -29,6 +29,8 @@ export class AssistantMount {
       const needsKey = !booted.engine.mockLLM && !booted.engine.publisherFundedLLM && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
       status.textContent = needsKey ? "Assistant needs your AI provider key. Add it in AI model settings below." : "Assistant connected to this page.";
       if (!needsKey) AssistantMount.greet();
+      watchReplies(AssistantMount.GREETING);
+      document.querySelector("#ns-input")?.focus();
       speak(needsKey ? "This page needs an AI provider key before it can chat. Press Tab to reach the settings." : "Pay Alone is ready. Type your request and press Enter.");
       return booted.engine;
     } catch (error) {

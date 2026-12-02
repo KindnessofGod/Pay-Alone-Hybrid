@@ -3,6 +3,7 @@ import { createLlmProxy } from "../../../../../../lib/agentic/llmproxy";
 // Publisher-funded model route for /agent/. Needs AGENT_LLM_KEY (server only). Without it the route answers
 // in plain text that no model is set up. Optional: AGENT_LLM_UPSTREAM, AGENT_LLM_DAILY_CAP.
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const ORIGINS = ["https://usepayalone.tech", "https://www.usepayalone.tech", ...(process.env.APP_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean)];
 const proxy = createLlmProxy({
@@ -16,6 +17,7 @@ const proxy = createLlmProxy({
   dailyCap: Number(process.env.AGENT_LLM_DAILY_CAP) || 400,
   now: () => Date.now(),
   fetch: (url, init) => fetch(url, init),
+  log: (m) => console.error(m),
 });
 
 export function OPTIONS(req: Request) {

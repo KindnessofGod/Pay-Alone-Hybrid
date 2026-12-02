@@ -68,6 +68,38 @@ describe("llm proxy", () => {
     tick(25 * 3600_000);
     expect((await proxy.chat(req(body()))).status).toBe(200);
   });
+  it("logs the upstream status and a short snippet when the provider refuses, never the key", async () => {
+    const logs: string[] = [];
+    const { proxy } = make({
+      log: (m) => logs.push(m),
+      fetch: async () => new Response('{"error":{"message":"bad tools schema"}}', { status: 400 }),
+    });
+    const r = await proxy.chat(req(body()));
+    expect(r.status).toBe(502);
+    expect(logs.join(" ")).toMatch(/400/);
+    expect(logs.join(" ")).toMatch(/bad tools schema/);
+    expect(logs.join(" ")).not.toContain("SERVER-KEY");
+  });
+  it("retries a provider that fails with a 5xx before any answer streams, then succeeds", async () => {
+    let n = 0;
+    const { proxy } = make({
+      retryDelayMs: 0,
+      fetch: async () => (++n < 3 ? new Response('{"detail":"All upstream providers failed"}', { status: 502 }) : new Response("data: [DONE]\n\n", { status: 200 })),
+    });
+    const r = await proxy.chat(req(body()));
+    expect(r.status).toBe(200);
+    expect(n).toBe(3);
+  });
+  it("does not retry a 4xx refusal and gives up after five tries on 5xx", async () => {
+    let n = 0;
+    const a = make({ retryDelayMs: 0, fetch: async () => (n++, new Response("bad", { status: 400 })) });
+    expect((await a.proxy.chat(req(body()))).status).toBe(502);
+    expect(n).toBe(1);
+    n = 0;
+    const b = make({ retryDelayMs: 0, fetch: async () => (n++, new Response("down", { status: 503 })) });
+    expect((await b.proxy.chat(req(body()))).status).toBe(502);
+    expect(n).toBe(5);
+  });
   it("says so in plain text when no key is set, and never calls out", async () => {
     const { proxy, calls } = make({ key: "" });
     const r = await proxy.chat(req(body()));
