@@ -70,6 +70,21 @@ describe("tool results never carry names, amounts or balances (the cloud model s
   });
 });
 
+describe("saved contacts: the page says the names, the model never gets them", () => {
+  it("speaks the saved names in our own sentence and returns no names", () => {
+    const { page, said } = make();
+    const r = page.listContacts();
+    expect(r).toEqual({ ok: true, delivered: "shown_and_spoken" });
+    expect(JSON.stringify(r)).not.toMatch(/Tunde|Mama/);
+    expect(said.join(" ")).toBe("Your saved contacts are Mama Ade and Tunde. Tell me who to send to and how much.");
+  });
+  it("no contacts is said plainly", () => {
+    const { page, said } = make({ contacts: [] });
+    page.listContacts();
+    expect(said.join(" ")).toMatch(/no saved contacts/i);
+  });
+});
+
 describe("scam check uses plain rules on the real words, answers with our own sentence", () => {
   it("flags a prize that needs a fee", () => {
     const { page, said } = make();

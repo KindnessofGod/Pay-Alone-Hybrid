@@ -90,6 +90,14 @@ export class PayAlonePage {
     return { ok: true, delivered: "shown_and_spoken" };
   }
 
+  /** The saved names are said by the page itself. The agents only learn that it was said, never the names. */
+  listContacts(): { ok: true; delivered: "shown_and_spoken" } {
+    const names = this.deps.contacts.map((c) => c.name);
+    const list = names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    this.deps.say(names.length === 0 ? "You have no saved contacts yet." : `Your saved contacts are ${list}. Tell me who to send to and how much.`);
+    return { ok: true, delivered: "shown_and_spoken" };
+  }
+
   /** Plain rules on the real words. The warning is one of our own sentences. */
   scamCheck(): { ok: true; verdict: "stop" | "clear" } {
     const category = scamRules(this.said);
