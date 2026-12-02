@@ -65,8 +65,8 @@ export function watchReplies(ignoreText: string): void {
   const input = document.getElementById("ns-input");
   input?.addEventListener("keydown", (e) => {
     if ((e as KeyboardEvent).key === "Enter" && !(e as KeyboardEvent).shiftKey && (input as HTMLInputElement).value.trim()) speaker.sent();
-  });
+  }, true);
   document.getElementById("ns-send")?.addEventListener("click", () => {
     if ((input as HTMLInputElement | null)?.value.trim()) speaker.sent();
-  });
+  }, true);
 }
