@@ -26,6 +26,8 @@ export const GUIDE = {
   reprompt: "I'm still here. Say who you want to pay and how much, or ask what is left to spend.",
   sheetSettings: "Voice and settings. Press Escape to close.",
   sheetHistory: "Your payments. Press Escape to close.",
+  pinWaiting: "I'm waiting for your PIN. Type it on the keys, then press Enter. Or press Escape to cancel.",
+  afterSetup: "You're ready. Say who you want to pay and how much, or ask what you can do.",
   micDenied: "I could not use the microphone. Type in the box instead, or allow the microphone in your browser and reload.",
 } as const;
 

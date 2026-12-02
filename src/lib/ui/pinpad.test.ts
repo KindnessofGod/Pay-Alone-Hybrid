@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pinAnnouncement, pinPress, PIN_COUNT_DELAY_MS } from "./pinpad";
+import { pinAnnouncement, pinKey, pinPress, PIN_COUNT_DELAY_MS, PIN_REPROMPT_MS } from "./pinpad";
 
 describe("PIN pad", () => {
   it("takes digits up to six, with backspace and clear", () => {
@@ -21,5 +21,39 @@ describe("PIN pad", () => {
 describe("pinCountDelayMs: the count is said once, after the person stops typing", () => {
   it("waits long enough that a quick 4-digit PIN gets one announcement", () => {
     expect(PIN_COUNT_DELAY_MS).toBeGreaterThanOrEqual(1000);
+  });
+});
+
+describe("pinKey: keys reach the PIN box even when focus has wandered off it", () => {
+  const off = { typing: true, inPin: false, onControl: false };
+  it("leaves keys alone when the PIN box has focus (the form handles them)", () => {
+    expect(pinKey("5", { ...off, inPin: true })).toBeNull();
+    expect(pinKey("Enter", { ...off, inPin: true })).toBeNull();
+  });
+  it("routes digits and Backspace typed anywhere else into the PIN", () => {
+    expect(pinKey("5", off)).toBe("digit");
+    expect(pinKey("Backspace", off)).toBe("back");
+    expect(pinKey("7", { ...off, onControl: true })).toBe("digit"); // never into the chat box or a button
+  });
+  it("Enter with focus on nothing in particular submits the PIN", () => {
+    expect(pinKey("Enter", off)).toBe("submit");
+  });
+  it("Enter on a button keeps doing what that button says", () => {
+    expect(pinKey("Enter", { ...off, onControl: true })).toBeNull();
+  });
+  it("does nothing when no PIN is being typed", () => {
+    expect(pinKey("5", { ...off, typing: false })).toBeNull();
+    expect(pinKey("Enter", { ...off, typing: false })).toBeNull();
+  });
+  it("ignores other keys", () => {
+    expect(pinKey("a", off)).toBeNull();
+    expect(pinKey("Escape", off)).toBeNull();
+  });
+});
+
+describe("PIN reminder", () => {
+  it("reminds after a quiet pause, not while someone is still finding the keys", () => {
+    expect(PIN_REPROMPT_MS).toBeGreaterThanOrEqual(10000);
+    expect(PIN_REPROMPT_MS).toBeLessThanOrEqual(20000);
   });
 });

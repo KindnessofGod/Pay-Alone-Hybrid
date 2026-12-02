@@ -26,6 +26,21 @@ Voice payments for people who cannot use a banking screen: blind and low-vision 
 | Language of the AI voice | Picker (English default, French, Spanish, Portuguese, Arabic, Hindi, Yoruba, Hausa); the system instruction names the language | Yoruba and Hausa are in Google's native-audio language list; Igbo and Nigerian Pidgin are not and were left out. Our money templates exist in every offered language (a test checks every key). **Non-English templates are machine-translated and not checked by native speakers.** Payment parsing still needs the amount as digits or English number words; the model is told to ask for numbers. | `src/lib/hybrid/languages.ts` |
 | Protect the cloud path | App Check (reCAPTCHA v3; debug token locally) | Required for AI Logic | `src/lib/firebase/client.ts` |
 
+## What changed for the Agentic Web Challenge
+
+Pay Alone is also published as an agent network on the Cognizant Open Agentic Web spec (`/agent/`), with a second demo site (Harbor Shop, `/agent-shop/`) that asks it for a payment.
+
+| Part | Status |
+| --- | --- |
+| Four agents (assistant, payment helper, limits and receipts, scam guard) in `public/agent/pay_alone.hocon` | New |
+| Site actions: limit, last receipt, history, scam check (read), prepare payment (write), request approval (irreversible) | New, wraps the existing Pay Alone code |
+| Cross-site `request_payment` from Harbor Shop, asks for a payment in a confirm window; person approves in Pay Alone with fingerprint or PIN | New. Harbor Shop is a demo shop; settlement is the existing Open Payments test rail (test money) |
+| Agent browser runtime from the Cognizant repo (Apache-2.0) | Copied unchanged |
+| Models see only redacted text; spoken PIN is stopped before any model; approval is checked on the server | Existing rules, kept |
+| Local fonts (Inter, Instrument Serif; no Google Fonts) | New |
+
+Tests: `npm test`, `node scripts/e2e-agent.cjs` and `node scripts/e2e-agent-negative.cjs` (scripted model, local servers; not a live model).
+
 ## Safety design (each one has tests)
 1. **Spoken-PIN tripwire** runs first, in plain code, before any model or network call: `src/lib/hybrid/tripwire.ts` (+ test).
 2. **Cloud redaction**: the cloud sees `send [AMOUNT] to [CONTACT_1]`, never digits, saved names or other names: `redact.ts` (+ test).

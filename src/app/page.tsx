@@ -12,6 +12,7 @@ import { speechMode, type SpeechStatus } from "@/lib/hybrid/speechpolicy";
 import { chatEngines, firebaseEngines, lastCall, nanoWord, prepareOnDevice, warmUpOnDevice } from "@/lib/firebase/engines";
 import { isEmbedMuted } from "@/lib/embed";
 import { DEMO_CONTACTS, CONTACT_PRONUNCIATION } from "@/lib/demo/contacts";
+import { consumeHandoff } from "@/lib/agentic/handoff";
 import { setVoiceLang, setVoiceSpeed, speaker } from "@/lib/hybrid/ttsBrowser";
 import type { TtsStatus } from "@/lib/hybrid/tts";
 import { chatReply, type ChatTurn } from "@/lib/hybrid/chat";
@@ -751,6 +752,22 @@ export default function Home() {
     reportEvent({ event: "app_start" }, { signIn: false }); // only if a saved session exists; no new sign-in just for this
   }, []);
 
+  // Opened by the agent page (/agent/) with /?agent=1: it prepared a payment, we open the usual approval screen.
+  // Same-origin handoff, used once, 2 minutes. The person still approves with fingerprint or PIN; the server re-checks.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("agent") !== "1") return;
+    let h: ReturnType<typeof consumeHandoff> = null;
+    try {
+      h = consumeHandoff(window.localStorage, CONTACTS, Date.now());
+    } catch {
+      /* storage blocked: nothing to pick up */
+    }
+    if (!h) return;
+    setTab("talk");
+    setSheet(null);
+    setApproving({ payeeId: h.payeeId, amountMinor: h.amountMinor, key: Date.now() });
+  }, []);
+
   // Back from the wallet's consent page: /?wallet=connected or /?wallet=failed.
   const [walletNote, setWalletNote] = useState("");
   const pendingNote = useRef("");
@@ -1065,6 +1082,10 @@ export default function Home() {
         setSetupOn(false);
         live.resume(); // the microphone and the voice come back: the app listens again
         setHistoryKey((k) => k + 1); // a fingerprint may have been added: ask the server again
+        // Never silent after setup: say what to do next.
+        const next = langRef.current === "en" ? GUIDE.afterSetup : stringsFor(langRef.current).greetBack;
+        addTurn("app", next);
+        void speak(next).catch(() => undefined);
       }}
     />
   ) : null;

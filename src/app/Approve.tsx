@@ -13,7 +13,7 @@ import { formatAmount, nairaOf, type Amount } from "@/lib/money";
 import { bigAmount, isAmountView } from "@/lib/ui/amountview";
 import { approvalMessage } from "@/lib/ui/messages";
 import { endCloseMs, GUIDE, WAITS, whenSlow, withKeys } from "@/lib/ui/guide";
-import { pinAnnouncement, pinPress } from "@/lib/ui/pinpad";
+import { pinAnnouncement, pinKey, pinPress, PIN_REPROMPT_MS } from "@/lib/ui/pinpad";
 import { saveResume } from "@/lib/ui/resume";
 import type { Strip } from "@/lib/hybrid/strip";
 import { HybridStrip } from "./dash";
@@ -415,6 +415,29 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needKey]);
 
+  // Keys meant for the PIN still reach it when focus has wandered off the box (to the page, a button or the chat box):
+  // digits never land anywhere else, and Enter sends the PIN. Nobody has to find the box again by sight.
+  const submitRef = useRef<() => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const ph = phaseRef.current;
+      const a = document.activeElement as HTMLElement | null;
+      const box = pinBox.current;
+      const typingNow = Boolean(box) && (ph === "set_pin" || ph === "confirm_pin" || ph === "pin" || ph === "offer_pin");
+      const onControl = Boolean(a) && a !== document.body && /^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(a?.tagName ?? "");
+      const r = pinKey(e.key, { typing: typingNow, inPin: a === box, onControl });
+      if (!r) return;
+      e.preventDefault();
+      reportEvent({ event: "pin_refocus", from: (a?.tagName ?? "none").toLowerCase() });
+      box?.focus();
+      if (r === "digit") setPin((p) => pinPress(p, e.key));
+      else if (r === "back") setPin((p) => pinPress(p, "back"));
+      else void submitRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // The keypad speaks how MANY digits are typed, never which. One short phrase, after a short pause in typing.
   const counted = useRef(0);
   const justSent = useRef(false);
@@ -437,6 +460,21 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
 
   const pinFormOpen = typing && !(fingerprintReady && !showPin);
   const paymentPhase = phase === "pin" || phase === "sending" || phase === "starting";
+  submitRef.current = submit;
+  // A PIN screen never goes quiet: after a pause with no key pressed, say again what to type and which key (twice at most).
+  const reprompts = useRef(0);
+  useEffect(() => {
+    if (!pinFormOpen || reprompts.current >= 2) return;
+    const line = phase === "set_pin" ? GUIDE.setPin : phase === "confirm_pin" ? GUIDE.confirmPin : phase === "offer_pin" ? GUIDE.offerPin : GUIDE.pinWaiting;
+    const t = setTimeout(() => {
+      reprompts.current++;
+      pinBox.current?.focus();
+      void speak(line).catch(() => undefined);
+    }, PIN_REPROMPT_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, pin, pinFormOpen]);
+
 
   if (phase === "done" && receipt) {
     return (
@@ -538,6 +576,10 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
             <p className="note" aria-live="polite">
               {pinAnnouncement(pin)}
             </p>
+            {/* Right under the box, so it is on screen even on a short laptop screen; the keypad below is for touch. */}
+            <button type="submit" className="btn primary">
+              {phase === "pin" ? "Approve with PIN (Enter)" : phase === "offer_pin" ? "Add fingerprint (Enter)" : "Save my PIN (Enter)"}
+            </button>
             <div className="pad">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9", "back", "0", "clear"].map((k) => (
                 <button type="button" key={k} onClick={() => setPin((p) => pinPress(p, k))} aria-label={k === "back" ? "Delete one digit" : k === "clear" ? "Clear" : k}>
@@ -545,9 +587,6 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
                 </button>
               ))}
             </div>
-            <button type="submit" className="btn primary">
-              {phase === "pin" ? "Approve with PIN" : phase === "offer_pin" ? "Add fingerprint" : "Save"}
-            </button>
           </form>
         )}
         {typing && (

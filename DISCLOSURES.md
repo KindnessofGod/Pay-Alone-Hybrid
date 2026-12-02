@@ -33,3 +33,9 @@ At the owner's request, conversations (the person's words as transcribed, and th
 
 ## Bank rail (Safe Haven MFB sandbox)
 A client for Safe Haven MFB's sandbox API (`src/lib/rails/safehaven.ts`) is built and unit-tested against a fake bank. It is not connected to the payment flow yet and has not been run against the real sandbox. No real money has moved through it. Safe Haven, a licensed bank, would hold any money; Pay Alone never does.
+## Agentic Web Challenge entry
+- Reused: the Pay Alone payment code, redaction, PIN tripwire and server approval from this repo. The agent browser runtime in `public/agent/runtime/` and `public/agent-shop/runtime/` is copied unchanged from cognizant-ai-labs/agentic-web (Apache-2.0).
+- New: agent network files, site actions, the Harbor Shop demo site, the bridge `request_payment` action, and the tests and scripts that check them.
+- Simulated: Harbor Shop is a demo shop. Payments use the Open Payments test network with test money. The end-to-end scripts use a scripted model, not a live one.
+- AI coding assistance: written with Claude Code, reviewed and run by the owner.
+- Fonts: Inter and Instrument Serif, SIL Open Font License, served from this site. No Google Fonts.

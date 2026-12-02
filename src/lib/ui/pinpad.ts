@@ -15,3 +15,19 @@ export function pinAnnouncement(pin: string): string {
 
 /** The keypad says how many digits are typed once the person pauses this long, so the voice never lags behind fast typing. */
 export const PIN_COUNT_DELAY_MS = 1200;
+
+/** No key pressed on a PIN screen for this long: the app says again what to type and which key to press. */
+export const PIN_REPROMPT_MS = 15000;
+
+/**
+ * A key pressed while a PIN screen is open but the PIN box does not have focus (focus moved to the page, a button or
+ * the chat box). Digits and Backspace still go into the PIN, never anywhere else; Enter on nothing in particular sends
+ * it. Enter on a button keeps that button's meaning. With focus in the PIN box the form handles every key itself.
+ */
+export function pinKey(key: string, at: { typing: boolean; inPin: boolean; onControl: boolean }): "digit" | "back" | "submit" | null {
+  if (!at.typing || at.inPin) return null;
+  if (/^\d$/.test(key)) return "digit";
+  if (key === "Backspace") return "back";
+  if (key === "Enter" && !at.onControl) return "submit";
+  return null;
+}

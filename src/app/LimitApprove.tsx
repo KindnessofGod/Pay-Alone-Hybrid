@@ -224,6 +224,7 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
               onChange={(e) => (stopListening(), setPin(e.target.value.replace(/\D/g, "").slice(0, 6)))}
             />
             <p className="note" aria-live="polite">{pinAnnouncement(pin)}</p>
+            <button type="submit" className="btn primary">Approve with PIN (Enter)</button>
             <div className="pad">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9", "back", "0", "clear"].map((k) => (
                 <button type="button" key={k} onClick={() => setPin((p) => pinPress(p, k))} aria-label={k === "back" ? "Delete one digit" : k === "clear" ? "Clear" : k}>
@@ -231,7 +232,6 @@ export default function LimitApprove({ nairaKobo, speak, onClose }: Props) {
                 </button>
               ))}
             </div>
-            <button type="submit" className="btn primary">Approve with PIN</button>
           </form>
         )}
         {(typing || phase === "approve") && (
