@@ -43,6 +43,7 @@ describe("reply speaker (no silent screens)", () => {
   it("does not speak the runtime's progress line", () => {
     const { s, said, flush } = make();
     s.botText("Pay Alone Assistant is working…");
+    s.botText("Website Scam Check finished; reviewing the result…");
     flush();
     expect(said).toEqual([]);
   });
