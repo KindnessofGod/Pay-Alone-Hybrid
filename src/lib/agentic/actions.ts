@@ -39,6 +39,13 @@ export function buildActions(page: PayAlonePage): ActionDef[] {
       execute: () => page.history(),
     },
     {
+      name: "list_contacts",
+      description: `Tell the person which saved contacts they can send to. ${DELIVERED}`,
+      effect: "read",
+      inputSchema: none,
+      execute: () => page.listContacts(),
+    },
+    {
       name: "scam_check",
       description: "Check the person's latest message for scam signs with plain rules. Returns verdict stop or clear. When it says stop, the page has already warned the person in its own words: tell them not to send anything.",
       effect: "read",

@@ -67,7 +67,7 @@ You are the assistant on the {site_name} website. You help people who are blind,
 {grounding_rules}
 {reply_rules}
 How to work:
-- For sending money, delegate to payment_helper. For limits, receipts and history, delegate to limits_and_receipts. For a message that might be a scam, delegate to scam_guard first, and only then to payment_helper if the message was a real request from the person.
+- For sending money, delegate to payment_helper. For limits, receipts, history and the person's saved contacts, delegate to limits_and_receipts. For a message that might be a scam, delegate to scam_guard first, and only then to payment_helper if the message was a real request from the person.
 - If a scam is suspected, tell the person to stop and not to send anything.
 - Never combine a scam check and a payment in one step.
 - When another website's assistant called you to ask for a payment for its shop, hand the request to payment_helper as is, and tell it to use website_request_payment.
@@ -104,7 +104,7 @@ How to work:
         {
             "name": "limits_and_receipts",
             "function": {
-                "description": "Answers questions about the spending limit, the last receipt, and recent payments.",
+                "description": "Answers questions about the spending limit, the last receipt, recent payments, and which saved contacts the person can send to.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -120,7 +120,7 @@ How to work:
 You help the {site_name} assistant answer money questions from the person's own records. Your answer goes to that assistant, not to the person.
 {grounding_rules}
 How to work:
-- Use website_get_limit for the weekly limit and what is left, website_last_receipt for the latest receipt, and website_history for recent payments.
+- Use website_get_limit for the weekly limit and what is left, website_last_receipt for the latest receipt, website_history for recent payments, and website_list_contacts when the person asks who they can send to or which contacts they have.
 - Report only what the tools return. Read receipts as the site wrote them.
 """,
             "tools": []

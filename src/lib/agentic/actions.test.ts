@@ -8,6 +8,7 @@ const fakePage = () =>
     getState: vi.fn(() => ({ version: 3, pending: false, heard: true })),
     getLimit: vi.fn(async () => ({ ok: true, delivered: "shown_and_spoken" })),
     lastReceipt: vi.fn(async () => ({ ok: true, delivered: "shown_and_spoken" })),
+    listContacts: vi.fn(() => ({ ok: true, delivered: "shown_and_spoken" })),
     history: vi.fn(async () => ({ ok: true, delivered: "shown_and_spoken" })),
     scamCheck: vi.fn(() => ({ ok: true, verdict: "clear" })),
     preparePayment: vi.fn(async () => ({ ok: true, waitingForApproval: true, version: 4 })),
@@ -24,7 +25,7 @@ describe("site actions", () => {
   it("only request_approval is irreversible (the runtime asks the person first); prepare is a write; the rest read", () => {
     expect(byName.request_approval.effect).toBe("irreversible");
     expect(byName.prepare_payment.effect).toBe("write");
-    for (const n of ["get_limit", "last_receipt", "history", "scam_check"]) expect(byName[n].effect).toBe("read");
+    for (const n of ["get_limit", "last_receipt", "history", "list_contacts", "scam_check"]) expect(byName[n].effect).toBe("read");
   });
   it("no action takes an amount, a name, a PIN or an approval flag from the model", () => {
     for (const d of defs) {

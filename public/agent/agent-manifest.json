@@ -74,6 +74,7 @@
       "get_limit",
       "last_receipt",
       "history",
+      "list_contacts",
       "scam_check",
       "prepare_payment",
       "request_approval",
