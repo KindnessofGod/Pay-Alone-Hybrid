@@ -1,11 +1,12 @@
 import { createLlmProxy } from "../../../../../../lib/agentic/llmproxy";
+import { proxyOrigins } from "../../../../../../lib/agentic/proxyorigins";
 
 // Publisher-funded model route for /agent/. Needs AGENT_LLM_KEY (server only). Without it the route answers
 // in plain text that no model is set up. Optional: AGENT_LLM_UPSTREAM, AGENT_LLM_DAILY_CAP.
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const ORIGINS = ["https://usepayalone.tech", "https://www.usepayalone.tech", ...(process.env.APP_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean)];
+const ORIGINS = proxyOrigins(process.env.APP_ORIGINS);
 const proxy = createLlmProxy({
   key: process.env.AGENT_LLM_KEY ?? "",
   upstream: process.env.AGENT_LLM_UPSTREAM ?? "https://api.otari.ai/api/v1",
