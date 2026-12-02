@@ -90,7 +90,7 @@ describe("llm proxy", () => {
     expect(r.status).toBe(200);
     expect(n).toBe(3);
   });
-  it("does not retry a 4xx refusal and gives up after three tries on 5xx", async () => {
+  it("does not retry a 4xx refusal and gives up after five tries on 5xx", async () => {
     let n = 0;
     const a = make({ retryDelayMs: 0, fetch: async () => (n++, new Response("bad", { status: 400 })) });
     expect((await a.proxy.chat(req(body()))).status).toBe(502);
@@ -98,7 +98,7 @@ describe("llm proxy", () => {
     n = 0;
     const b = make({ retryDelayMs: 0, fetch: async () => (n++, new Response("down", { status: 503 })) });
     expect((await b.proxy.chat(req(body()))).status).toBe(502);
-    expect(n).toBe(3);
+    expect(n).toBe(5);
   });
   it("says so in plain text when no key is set, and never calls out", async () => {
     const { proxy, calls } = make({ key: "" });

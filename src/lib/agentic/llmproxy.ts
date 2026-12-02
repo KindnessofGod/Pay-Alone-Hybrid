@@ -19,6 +19,7 @@ export interface ProxyConfig {
 export interface ProxyRequest { body: string; ip: string; origin: string | null; headers: Record<string, string> }
 export interface ProxyReply { status: number; contentType: string; text?: string; stream?: ReadableStream<Uint8Array> | null }
 
+const ATTEMPTS = 5; // the provider fails about half of identical calls; five tries make a whole turn fail rarely
 const OWN_KEY = "Today's free allowance on this site is used up. To keep going, add your own key in AI model settings.";
 
 export function createLlmProxy(cfg: ProxyConfig) {
@@ -63,7 +64,7 @@ export function createLlmProxy(cfg: ProxyConfig) {
 
     const out = { ...parsed, max_tokens: Math.min(Number(parsed.max_tokens) || cfg.maxTokens, cfg.maxTokens) };
     let res: Response | null = null;
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       try {
         res = await cfg.fetch(`${cfg.upstream.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
@@ -75,7 +76,7 @@ export function createLlmProxy(cfg: ProxyConfig) {
       }
       // Only a failure before any answer streams is retried, and only server-side ones.
       if (res && (res.ok || res.status < 500)) break;
-      if (attempt < 3) {
+      if (attempt < ATTEMPTS) {
         if (res) cfg.log?.(`llm proxy: upstream ${res.status}, retry ${attempt}`);
         await new Promise((r) => setTimeout(r, cfg.retryDelayMs ?? 400));
       }

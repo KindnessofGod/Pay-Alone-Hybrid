@@ -32,7 +32,7 @@ export function createReplySpeaker(deps: ReplySpeakerDeps) {
       const t = text.replace(/\s+/g, " ").trim();
       if (timer !== null) deps.cancel(timer);
       timer = null;
-      if (!t || ignored.has(t) || t === lastSpoken || /(working|thinking)(\.\.\.|…)$/i.test(t)) return;
+      if (!t || ignored.has(t) || t === lastSpoken || /(\.\.\.|…)$/.test(t)) return;
       timer = deps.schedule(() => {
         timer = null;
         lastSpoken = t;
