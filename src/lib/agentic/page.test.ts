@@ -70,13 +70,19 @@ describe("tool results never carry names, amounts or balances (the cloud model s
   });
 });
 
-describe("saved contacts: the page says the names, the model never gets them", () => {
-  it("speaks the saved names in our own sentence and returns no names", () => {
-    const { page, said } = make();
+describe("saved contacts: the page shows and says them, the model never gets them", () => {
+  const detailed = [
+    { id: "c1", name: "Mama Ade", bank: "Demo Bank", account: "0000004521", demo: true },
+    { id: "c2", name: "Tunde", bank: "Demo Bank", account: "0000008830", demo: true },
+  ];
+  it("shows every contact with bank and masked account on screen, says a short line, returns no names", () => {
+    const shown: string[][] = [];
+    const { page, said } = make({ contacts: detailed, showList: (l) => void shown.push(l) });
     const r = page.listContacts();
     expect(r).toEqual({ ok: true, delivered: "shown_and_spoken" });
-    expect(JSON.stringify(r)).not.toMatch(/Tunde|Mama/);
-    expect(said.join(" ")).toBe("Your saved contacts are Mama Ade and Tunde. Tell me who to send to and how much.");
+    expect(JSON.stringify(r)).not.toMatch(/Tunde|Mama|4521/);
+    expect(shown[0]).toEqual(["Mama Ade: Demo Bank ••••4521 (demo, not a real account)", "Tunde: Demo Bank ••••8830 (demo, not a real account)"]);
+    expect(said.join(" ")).toBe("Your saved contacts are Mama Ade, ending 4521, and Tunde, ending 8830. The full details are on screen. These are demo contacts.");
   });
   it("no contacts is said plainly", () => {
     const { page, said } = make({ contacts: [] });

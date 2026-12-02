@@ -17,6 +17,7 @@ import { pinAnnouncement, pinKey, pinPress, PIN_REPROMPT_MS } from "@/lib/ui/pin
 import { saveResume } from "@/lib/ui/resume";
 import type { Strip } from "@/lib/hybrid/strip";
 import { HybridStrip } from "./dash";
+import { DEMO_CONTACTS, accountLine } from "@/lib/demo/contacts";
 import { FingerprintIcon, FingerprintWait, PayCard, ReceiptCard } from "./ui";
 
 type Phase = "connect" | "starting" | "set_pin" | "confirm_pin" | "pin" | "offer_pin" | "sending" | "done" | "stopped";
@@ -88,6 +89,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
   const [message, setMessage] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [hasPasskey, setHasPasskey] = useState(false);
+  const recipient = DEMO_CONTACTS.find((c) => c.id === payeeId); // display only: the server decides who is paid
   const [quote, setQuote] = useState<{ debit: Amount; payeeName: string; readBack: string } | null>(null); // straight from the server quote
   const [showPin, setShowPin] = useState(false); // with a fingerprint on file the PIN pad opens on request
   const [approvedBy, setApprovedBy] = useState<"PIN" | "fingerprint">("PIN");
@@ -526,6 +528,7 @@ export default function Approve({ payeeId, amountMinor, shopRequestId, reference
           <p className="amt">{bigAmount(quote.debit)}</p>
           {nairaOf(quote.debit) && <p className="note">about ₦{nairaOf(quote.debit)}</p>}
           <p className="to">to {quote.payeeName}</p>
+          {!shopRequestId && recipient && <p className="note">{accountLine(recipient)}</p>}
           <div className="meta">
             <span>Fees included</span>
             {reference ? <span>Reference {reference}</span> : <span>From the wallet&apos;s quote</span>}
