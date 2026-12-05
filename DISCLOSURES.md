@@ -33,7 +33,9 @@ At the owner's request, conversations (the person's words as transcribed, and th
 
 ## Bank rail (Safe Haven MFB sandbox)
 <<<<<<< HEAD
-A client for Safe Haven MFB's sandbox API (`src/lib/rails/safehaven.ts`) and server routes that use it (`/api/bank/*`) are built and unit-tested against a fake bank. Sign-in to the real sandbox was tested. The routes refuse any non-sandbox address, so no real money can move through them. Safe Haven, a licensed bank, would hold any money; Pay Alone never does.
+A client for Safe Haven MFB's sandbox API (`src/lib/rails/safehaven.ts`) and server routes that use it (`/api/bank/*`) are built and unit-tested against a fake bank. Sign-in to the real sandbox was tested. Safe Haven, a licensed bank, would hold any money; Pay Alone never does.
+
+Real-money mode (5 Dec 2026) is built but switched off. It opens an account in each customer's own name at Safe Haven Microfinance Bank (a sub-account with automatic sweeping off), so Pay Alone never holds or pools customer money. It can only run when the production address, `REAL_MONEY_ENABLED=true`, an enforced App Check and an off kill switch are all true; otherwise the routes stay on the sandbox or refuse. It has been tested only against a fake bank. No real naira has moved through it as of this note. Identity numbers and one-time codes go only to Safe Haven; we keep the last 4 digits of the identity number.
 =======
 A client for Safe Haven MFB's sandbox API (`src/lib/rails/safehaven.ts`) is built and unit-tested against a fake bank. It is not connected to the payment flow yet and has not been run against the real sandbox. No real money has moved through it. Safe Haven, a licensed bank, would hold any money; Pay Alone never does.
 >>>>>>> c954816a499bf9ef0a8d648cc93cdbc29780d2e4

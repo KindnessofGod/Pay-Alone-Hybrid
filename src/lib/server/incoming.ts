@@ -107,3 +107,7 @@ export async function checkArrivals(d: IncomingDeps, userId: string) {
   const spoken = [head, ...said, `Your balance is ${naira(balance)}.`].join(" ");
   return { ok: true as const, spoken, arrivals: arrived.map((t) => ({ amountKobo: t.amountKobo.toString(), fromName: t.counterpartyName, at: t.createdAt })), balanceKobo: balance.toString() };
 }
+
+export async function takeAlertsResult(d: IncomingDeps, userId: string) {
+  return { ok: true as const, alerts: await takeAlerts(d, userId) };
+}

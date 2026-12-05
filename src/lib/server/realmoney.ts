@@ -34,11 +34,13 @@ export async function isPaused(store: Store): Promise<boolean> {
   }
 }
 
-export type Gate = { ok: true; mode: "sandbox" | "live" } | { ok: false; reason: "real_money_off" | "paused" };
+export type Gate = { ok: true; mode: "sandbox" | "live" } | { ok: false; reason: "real_money_off" | "paused" | "app_check_off" };
 
 export async function moneyGate(env: Env, store: Store): Promise<Gate> {
   const mode = moneyModeFromEnv(env);
   if (mode === "off") return { ok: false, reason: "real_money_off" };
+  // Real money never runs with App Check switched off (it may be off only for local development).
+  if (mode === "live" && env.APPCHECK_ENFORCE === "0") return { ok: false, reason: "app_check_off" };
   if (await isPaused(store)) return { ok: false, reason: "paused" };
   return { ok: true, mode };
 }

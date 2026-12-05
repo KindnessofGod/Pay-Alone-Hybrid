@@ -164,3 +164,13 @@ describe("bills (VAS): services, categories, products, verify, purchase, status"
     expect(await sh.vasStatus("v1")).toEqual({ state: "completed", vasId: "v1", token: "9" });
   });
 });
+
+describe("account statement (the scoreboard's source of truth)", () => {
+  it("normalises entries to kobo, credit/debit, service, reversal; both dates required", async () => {
+    const { sh, calls } = make({ "GET /accounts/acc1/statement": () => ({ statusCode: 200, data: [{ _id: "e1", type: "Debit", amount: 1500.5, paymentServices: "Transfer", narration: "x", paymentReference: "req_1", transactionDate: "2026-12-09T10:00:00Z", isReversal: false }], pagination: { pages: 1 } }) });
+    const r = await sh.statement({ accountId: "acc1", fromDate: "2026-12-09", toDate: "2026-12-10", page: 0 });
+    expect(r.items).toEqual([{ id: "e1", direction: "debit", amountKobo: 150050n, service: "Transfer", narration: "x", reference: "req_1", at: "2026-12-09T10:00:00Z", reversal: false }]);
+    expect(Object.fromEntries(new URL(calls[1].url).searchParams)).toEqual({ fromDate: "2026-12-09", toDate: "2026-12-10", page: "0", limit: "100" });
+    await expect(sh.statement({ accountId: "acc1", fromDate: "", toDate: "2026-12-10" })).rejects.toMatchObject({ kind: "invalid_request" });
+  });
+});

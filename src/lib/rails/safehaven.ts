@@ -59,6 +59,17 @@ export interface BankTransfer {
   createdAt: string;
 }
 
+export interface StatementEntry {
+  id: string;
+  direction: "credit" | "debit";
+  amountKobo: bigint;
+  service: string;
+  narration: string;
+  reference: string;
+  at: string;
+  reversal: boolean;
+}
+
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PHONE_INTL = /^\+234\d{10}$/;
@@ -287,6 +298,25 @@ export function createSafeHaven(cfg: SafeHavenConfig) {
           createdAt: String(t.createdAt ?? ""),
         };
       });
+      return { items, pages: Number(j.pagination?.pages ?? 1) };
+    },
+
+    /** One page (up to 100) of an account's statement: every credit and debit, including bills and fees. */
+    async statement(a: { accountId: string; fromDate: string; toDate: string; page?: number }): Promise<{ items: StatementEntry[]; pages: number }> {
+      if (!ID.test(a.accountId)) throw bad("Account id looks wrong.");
+      if (!DAY.test(a.fromDate ?? "") || !DAY.test(a.toDate ?? "")) throw bad("Dates must be YYYY-MM-DD.");
+      const j = await get(`/accounts/${a.accountId}/statement`, { fromDate: a.fromDate, toDate: a.toDate, page: String(a.page ?? 0), limit: "100" });
+      if (j.statusCode !== 200 || !Array.isArray(j.data)) throw new SafeHavenError("unreachable", "The bank did not return the statement.");
+      const items = j.data.map((e: any): StatementEntry => ({
+        id: String(e._id),
+        direction: e.type === "Credit" ? "credit" : "debit",
+        amountKobo: nairaToKobo(e.amount),
+        service: String(e.paymentServices ?? ""),
+        narration: String(e.narration ?? ""),
+        reference: String(e.paymentReference ?? ""),
+        at: String(e.transactionDate ?? e.valueDate ?? ""),
+        reversal: e.isReversal === true,
+      }));
       return { items, pages: Number(j.pagination?.pages ?? 1) };
     },
 

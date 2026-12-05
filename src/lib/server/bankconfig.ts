@@ -7,7 +7,9 @@
 import { safeHavenFromEnv } from "../rails/safehaven";
 import type { Store } from "../store";
 import type { BankDeps } from "./bankpay";
+import type { BillDeps } from "./billpay";
 import type { AccountDeps } from "./customeraccount";
+import type { IncomingDeps } from "./incoming";
 import { storedPasskeys } from "./passkeystore";
 import { moneyGate, moneyModeFromEnv } from "./realmoney";
 
@@ -61,4 +63,19 @@ export function accountDepsFromEnv(env: Env, store: Store, baseUrl: string): Acc
     ...(secret ? { callbackUrl: `${baseUrl}/api/bank/webhook/${secret}` } : {}),
     ...(env.SAFEHAVEN_NO_EMAIL_DOMAIN ? { noEmailDomain: env.SAFEHAVEN_NO_EMAIL_DOMAIN } : {}),
   };
+}
+
+export function incomingDepsFromEnv(env: Env, store: Store): IncomingDeps | null {
+  const mode = moneyModeFromEnv(env);
+  if (mode === "off") return null;
+  const rail = safeHavenFromEnv(env);
+  if (!rail) return null;
+  return { store, mode, rail };
+}
+
+export function vasDepsFromEnv(env: Env, store: Store, baseUrl: string): BillDeps | null {
+  const b = bankDepsFromEnv(env, store, baseUrl);
+  const rail = safeHavenFromEnv(env);
+  if (!b || !rail) return null;
+  return { ...b, vas: rail };
 }

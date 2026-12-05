@@ -28,6 +28,10 @@ describe("kill switch: stored on the server, stops every bank call", () => {
     expect(await moneyGate({ SAFEHAVEN_BASE_URL: SANDBOX_URL }, s)).toEqual({ ok: true, mode: "sandbox" });
     expect(await moneyGate({ SAFEHAVEN_BASE_URL: LIVE_URL, REAL_MONEY_ENABLED: "true" }, s)).toEqual({ ok: true, mode: "live" });
   });
+  it("live money is refused if App Check enforcement was turned off (security gate)", async () => {
+    expect(await moneyGate({ SAFEHAVEN_BASE_URL: LIVE_URL, REAL_MONEY_ENABLED: "true", APPCHECK_ENFORCE: "0" }, new MemoryStore())).toEqual({ ok: false, reason: "app_check_off" });
+    expect(await moneyGate({ SAFEHAVEN_BASE_URL: SANDBOX_URL, APPCHECK_ENFORCE: "0" }, new MemoryStore())).toEqual({ ok: true, mode: "sandbox" });
+  });
   it("the gate refuses when the mode is off", async () => {
     expect(await moneyGate({ SAFEHAVEN_BASE_URL: LIVE_URL }, new MemoryStore())).toEqual({ ok: false, reason: "real_money_off" });
   });
