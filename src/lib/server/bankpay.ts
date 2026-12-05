@@ -1,4 +1,5 @@
-// Pay a Nigerian bank account through the bank rail (Safe Haven MFB SANDBOX for now). The browser proposes;
+// Pay a Nigerian bank account through the bank rail (Safe Haven MFB: sandbox, or live real money from the
+// customer's OWN sub-account; see realmoney.ts for the switches). The browser proposes;
 // this code decides, the same as payflow.ts:
 //   startBankPayment   checks amount and account, asks the bank WHO owns the account, issues a one-time approval
 //                      challenge, and returns OUR template read-back with the bank's name.
@@ -15,7 +16,10 @@ import { randomToken } from "../secret";
 import { approvePayment } from "../security/approve";
 import type { Store } from "../store";
 import { audit, type AuditFields } from "./audit";
+import { customerAccountOf } from "./customeraccount";
+import { limitsFor, releaseSpend, reserveSpend } from "./moneylimits";
 import { saveCounter } from "./passkeystore";
+import type { Gate } from "./realmoney";
 import { challengeStoreOf, pinStoreOf, PENDING_TTL_MS } from "./payflow";
 
 export interface BankDeps {
@@ -23,8 +27,14 @@ export interface BankDeps {
   baseUrl: string;
   limitMinor: number;
   rail: Pick<SafeHaven, "nameEnquiry" | "transfer" | "transferStatus">;
-  /** The sandbox account the money leaves. Per-user accounts come later. */
-  debitAccount: string;
+  /** "live" = real money from the customer's own account. Default sandbox. */
+  mode?: "sandbox" | "live";
+  /** Sandbox only: the shared play-money account used when the customer has no sandbox account. Never used live. */
+  debitAccount?: string;
+  /** Env for the limits (VOICE_LIMIT_MINOR). */
+  env?: Record<string, string | undefined>;
+  /** The money switches and kill switch, checked at start and again right before the bank is asked. */
+  gate?: () => Promise<Gate>;
   passkeys?(userId: string): Promise<StoredPasskey[]>;
   now?(): number;
 }
@@ -38,6 +48,10 @@ interface BankPending {
   nameEnquiryReference: string;
   amountMinor: string;
   createdAt: number;
+  mode: "sandbox" | "live";
+  debitAccountNumber: string;
+  debitAccountId?: string;
+  newPayee: boolean;
 }
 
 export type BankState = "completed" | "processing" | "unknown";
@@ -52,8 +66,11 @@ export interface BankReceipt {
   amount: Amount;
   method: "pin" | "passkey";
   state: BankState;
-  /** Always true while the rail is the Safe Haven sandbox: no real naira moves. */
-  sandbox: true;
+  /** sandbox = play money at the Safe Haven sandbox. real = real naira (live mode). Never both. */
+  sandbox: boolean;
+  real: boolean;
+  mode: "sandbox" | "live";
+  debitAccountId?: string;
   simulated: false;
   sessionId?: string;
   createdAt: string;
@@ -69,18 +86,38 @@ async function newChallenge(d: BankDeps, p: BankPending): Promise<string> {
   return c.challenge;
 }
 
+const modeOf = (d: BankDeps) => d.mode ?? "sandbox";
+const payeeKey = (mode: string, userId: string, bankCode: string, acct: string) => `${mode}|${userId}|${bankCode}|${acct}`;
+
 function spokenFor(r: BankReceipt): string {
-  const what = `${speakPlain(r.amount)} to ${r.payeeName}, account ending ${r.accountLast4}. This is the Safe Haven sandbox, so no real money moved.`;
+  const note = r.real ? "This was real money." : "This is the Safe Haven sandbox, so no real money moved.";
+  const what = `${speakPlain(r.amount)} to ${r.payeeName}, account ending ${r.accountLast4}. ${note}`;
   if (r.state === "completed") return `Sent. ${what} Receipt saved.`;
   if (r.state === "processing") return `Not confirmed yet. The bank is still processing ${what} Ask again in a minute before you pay again.`;
   return `Not confirmed. The answer from the bank was lost for ${what} Do not pay again. Check the status first.`;
 }
 
+/** The account the money leaves: the customer's own; in the sandbox, the shared play account if they have none. */
+async function debitFor(d: BankDeps, userId: string): Promise<{ number: string; id?: string } | null> {
+  const own = await customerAccountOf(d.store, userId, modeOf(d));
+  if (own) return { number: own.accountNumber, id: own.accountId };
+  if (modeOf(d) === "sandbox" && d.debitAccount) return { number: d.debitAccount };
+  return null;
+}
+
 async function startInner(d: BankDeps, userId: string, body: { bankCode?: unknown; accountNumber?: unknown; amountMinor?: unknown }) {
+  if (d.gate) {
+    const g = await d.gate();
+    if (!g.ok) return { ok: false as const, reason: g.reason };
+  }
   if (!(await pinStoreOf(d.store).get(userId))) return { ok: false as const, reason: "no_pin_set" as const };
   const amount = body.amountMinor;
   if (typeof amount !== "string" || !/^\d{1,15}$/.test(amount) || BigInt(amount) <= 0n) return { ok: false as const, reason: "bad_amount" as const };
-  if (BigInt(amount) > BigInt(d.limitMinor)) return { ok: false as const, reason: "over_limit" as const };
+  if (d.env) {
+    if (BigInt(amount) > (await limitsFor(d.store, d.env, userId)).perPaymentKobo) return { ok: false as const, reason: "over_payment_limit" as const };
+  } else if (BigInt(amount) > BigInt(d.limitMinor)) return { ok: false as const, reason: "over_limit" as const };
+  const debit = await debitFor(d, userId);
+  if (!debit) return { ok: false as const, reason: "no_account" as const };
   const { bankCode, accountNumber } = body;
   if (typeof bankCode !== "string" || typeof accountNumber !== "string" || !/^\d{3,6}$/.test(bankCode) || !/^\d{10}$/.test(accountNumber)) return { ok: false as const, reason: "bad_account" as const };
 
@@ -91,22 +128,42 @@ async function startInner(d: BankDeps, userId: string, body: { bankCode?: unknow
     if (e instanceof SafeHavenError) return { ok: false as const, reason: e.kind === "unreachable" ? ("bank_unreachable" as const) : ("account_not_found" as const) };
     throw e;
   }
-  const pending: BankPending = { userId, requestId: `req_${randomToken(12)}`, bankCode, accountNumber, accountName: who.accountName, nameEnquiryReference: who.sessionId, amountMinor: amount, createdAt: d.now?.() ?? Date.now() };
+  const mode = modeOf(d);
+  const newPayee = !(await d.store.get("bank_payees", payeeKey(mode, userId, bankCode, accountNumber)));
+  const pending: BankPending = {
+    userId,
+    requestId: `req_${randomToken(12)}`,
+    bankCode,
+    accountNumber,
+    accountName: who.accountName,
+    nameEnquiryReference: who.sessionId,
+    amountMinor: amount,
+    createdAt: d.now?.() ?? Date.now(),
+    mode,
+    debitAccountNumber: debit.number,
+    ...(debit.id ? { debitAccountId: debit.id } : {}),
+    newPayee,
+  };
   await d.store.put("bank_pending", pkey(userId, pending.requestId), pending);
   const last4 = accountNumber.slice(-4);
   return {
     ok: true as const,
     requestId: pending.requestId,
     challenge: await newChallenge(d, pending),
-    readBack: `You want to send ${speakPlain(ngn(amount))} to ${who.accountName}, account ending ${last4}. To approve, use your fingerprint or type your PIN. Say no to cancel.`,
+    readBack:
+      `You want to send ${speakPlain(ngn(amount))} to ${who.accountName}, account ending ${last4}.` +
+      (newPayee ? ` This is the first time you are paying this account. Check the name carefully. If it is right, press 1 to confirm it.` : "") +
+      ` To approve, use your fingerprint or type your PIN. Say no to cancel.`,
     payeeName: who.accountName,
     debit: ngn(amount),
-    sandbox: true as const,
+    newPayee,
+    sandbox: mode === "sandbox",
+    real: mode === "live",
     hasPasskey: ((await d.passkeys?.(userId)) ?? []).length > 0,
   };
 }
 
-async function finishInner(d: BankDeps, userId: string, body: { requestId?: unknown; proof?: unknown }) {
+async function finishInner(d: BankDeps, userId: string, body: { requestId?: unknown; proof?: unknown; newPayeeConfirmed?: unknown }) {
   if (typeof body.requestId !== "string") return { ok: false as const, reason: "not_found" as string };
   const key = pkey(userId, body.requestId);
   const pending = await d.store.get<BankPending>("bank_pending", key);
@@ -115,6 +172,12 @@ async function finishInner(d: BankDeps, userId: string, body: { requestId?: unkn
     await d.store.delete("bank_pending", key);
     return { ok: false as const, reason: "not_found" as string };
   }
+  if (d.gate) {
+    const g = await d.gate();
+    if (!g.ok) return { ok: false as const, reason: g.reason as string };
+  }
+  // Checked before the approval, so the challenge is not used up by a missing confirmation.
+  if (pending.newPayee && body.newPayeeConfirmed !== true) return { ok: false as const, reason: "confirm_new_payee" as string };
   const a = await approvePayment({
     userId,
     subject: subjectOf(pending),
@@ -134,11 +197,18 @@ async function finishInner(d: BankDeps, userId: string, body: { requestId?: unkn
   // Taken first, so this payment can be sent only once.
   const mine = await d.store.take<BankPending>("bank_pending", key);
   if (!mine) return { ok: false as const, reason: "not_found" as string };
+  if (d.env) {
+    const lim = await reserveSpend(d.store, d.env, userId, mine.requestId, BigInt(mine.amountMinor), d.now?.() ?? Date.now());
+    if (!lim.ok) return { ok: false as const, reason: lim.reason as string };
+  }
+  const giveBack = async () => {
+    if (d.env) await releaseSpend(d.store, userId, mine.requestId);
+  };
   let state: BankState;
   let sessionId: string | undefined;
   try {
     const r = await d.rail.transfer({
-      debitAccountNumber: d.debitAccount,
+      debitAccountNumber: mine.debitAccountNumber,
       beneficiaryBankCode: mine.bankCode,
       beneficiaryAccountNumber: mine.accountNumber,
       amountKobo: BigInt(mine.amountMinor),
@@ -148,11 +218,16 @@ async function finishInner(d: BankDeps, userId: string, body: { requestId?: unkn
     });
     sessionId = r.sessionId;
     state = r.state === "completed" ? "completed" : "processing";
-    if (r.state === "failed" || r.state === "reversed") return { ok: false as const, reason: "payment_failed" as string };
+    if (r.state === "failed" || r.state === "reversed") {
+      await giveBack();
+      return { ok: false as const, reason: "payment_failed" as string };
+    }
   } catch (e) {
     if (e instanceof SafeHavenError && e.kind === "outcome_unknown") state = "unknown";
-    else if (e instanceof SafeHavenError) return { ok: false as const, reason: "payment_failed" as string };
-    else throw e;
+    else if (e instanceof SafeHavenError) {
+      await giveBack();
+      return { ok: false as const, reason: "payment_failed" as string };
+    } else throw e;
   }
   const receipt: BankReceipt = {
     id: `rcpt_${randomToken(12)}`,
@@ -164,12 +239,16 @@ async function finishInner(d: BankDeps, userId: string, body: { requestId?: unkn
     amount: ngn(mine.amountMinor),
     method: a.method,
     state,
-    sandbox: true,
+    sandbox: mine.mode === "sandbox",
+    real: mine.mode === "live",
+    mode: mine.mode,
+    ...(mine.debitAccountId ? { debitAccountId: mine.debitAccountId } : {}),
     simulated: false,
     ...(sessionId ? { sessionId } : {}),
     createdAt: new Date(d.now?.() ?? Date.now()).toISOString(),
   };
   await d.store.put("bank_receipts", pkey(userId, mine.requestId), receipt);
+  if (state === "completed") await d.store.put("bank_payees", payeeKey(mine.mode, userId, mine.bankCode, mine.accountNumber), { at: receipt.createdAt });
   return { ok: true as const, receipt, spoken: spokenFor(receipt) };
 }
 
@@ -184,6 +263,7 @@ async function statusInner(d: BankDeps, userId: string, body: { requestId?: unkn
       if (s.state === "completed") r.state = "completed";
       else if (s.state === "failed" || s.state === "reversed") {
         await d.store.delete("bank_receipts", key);
+        if (d.env) await releaseSpend(d.store, userId, r.requestId);
         return { ok: false as const, reason: s.state as string };
       } else r.state = "processing";
       if (s.sessionId) r.sessionId = s.sessionId;
@@ -213,7 +293,7 @@ async function audited<R extends { ok: boolean }>(d: BankDeps, userId: string, e
 export const startBankPayment = (d: BankDeps, userId: string, body: { bankCode?: unknown; accountNumber?: unknown; amountMinor?: unknown }) =>
   audited(d, userId, "bank_start", () => startInner(d, userId, body), (r) => (r.ok ? { outcome: "ok", requestId: r.requestId, asset: "NGN", amountMinor: r.debit.value } : failFields(r.reason)));
 
-export const finishBankPayment = (d: BankDeps, userId: string, body: { requestId?: unknown; proof?: unknown }) =>
+export const finishBankPayment = (d: BankDeps, userId: string, body: { requestId?: unknown; proof?: unknown; newPayeeConfirmed?: unknown }) =>
   audited(d, userId, "bank_finish", () => finishInner(d, userId, body), (r) => (r.ok ? { outcome: "ok", receiptId: r.receipt.id, method: r.receipt.method, asset: "NGN", amountMinor: r.receipt.amount.value, requestId: r.receipt.requestId } : failFields(r.reason)));
 
 export const statusBankPayment = (d: BankDeps, userId: string, body: { requestId?: unknown }) =>
