@@ -30,6 +30,7 @@ import LimitApprove from "./LimitApprove";
 import { aiPill } from "@/lib/ui/status";
 import type { OrbMode } from "./GlassOrb";
 import Setup from "./Setup";
+import BankMoney, { type BankStatus } from "./BankMoney";
 import { amountSpoken, readLang, stringsFor, writeLang, type LangCode } from "@/lib/hybrid/languages";
 import { openingTurn, speakableForLive, startKey, hushKey, APP_OPENED_AGAIN } from "@/lib/ui/voiceflow";
 import History, { useHistory } from "./History";
@@ -90,6 +91,8 @@ export default function Home() {
   const langRef = useRef<LangCode>("en");
   langRef.current = lang;
   const [setupOn, setSetupOn] = useState(false); // first-run setup (PIN, fingerprint) is showing
+  const [bank, setBank] = useState<BankStatus | null>(null); // the server's bank mode and whether this person has an account; null while the bank is off
+  const [bankOn, setBankOn] = useState(false); // the bank card is showing
   const busy = useRef(false);
   const dialog = useRef<DialogState>(initialDialog());
   const lastInput = useRef<"voice" | "typed">("typed"); // hands-free loop only when the person is using the mic
@@ -915,7 +918,7 @@ export default function Home() {
 
   // Closed microphone for Live while ANY card is open (a PIN may be typed or said), open again after the last one closes.
   // One rule for all cards, so closing one card cannot reopen the microphone under another.
-  const cardOpen = Boolean(approving || limitReq || setupOn);
+  const cardOpen = Boolean(approving || limitReq || setupOn || bankOn);
   cardOpenRef.current = cardOpen;
   useEffect(() => {
     if (!cardOpen) return;
@@ -1084,6 +1087,22 @@ export default function Home() {
         setHistoryKey((k) => k + 1); // a fingerprint may have been added: ask the server again
         // Never silent after setup: say what to do next.
         const next = langRef.current === "en" ? GUIDE.afterSetup : stringsFor(langRef.current).greetBack;
+        addTurn("app", next);
+        void speak(next).catch(() => undefined);
+      }}
+    />
+  ) : null;
+  const bankEl = bankOn && bank && !approving ? (
+    <BankMoney
+      status={bank}
+      speak={speak}
+      lang={lang}
+      onOpened={() => setBank((b) => (b ? { ...b, hasAccount: true } : b))}
+      onClose={() => {
+        stopListening();
+        setBankOn(false);
+        live.resume();
+        const next = "Back at the main screen. Say who you want to pay and how much, or ask what you can do.";
         addTurn("app", next);
         void speak(next).catch(() => undefined);
       }}
@@ -1289,6 +1308,42 @@ export default function Home() {
     void refreshAccount().then(() => loadHistory(true));
   }, [begun, historyKey, refreshAccount, loadHistory]);
 
+  // Real-money mode: ask the server once (after the first press) whether the bank is on. Off: nothing about it is shown.
+  useEffect(() => {
+    if (!begun || !firebaseConfigured()) return;
+    void api<{ mode: "off" | "sandbox" | "live"; hasAccount: boolean; consentVersion: string; consentText: string | null }>("/api/bank/account/status", {})
+      .then((r) => {
+        if (r.ok && (r.mode === "sandbox" || r.mode === "live")) setBank({ mode: r.mode, hasAccount: Boolean(r.hasAccount), consentVersion: r.consentVersion, consentText: r.consentText ?? null });
+      })
+      .catch(() => undefined);
+  }, [begun]);
+
+  // Money that arrived at the bank: ask every 20 seconds while the app is open, an account exists and no card is open.
+  const hasBankAccount = Boolean(bank?.hasAccount);
+  useEffect(() => {
+    if (!begun || !hasBankAccount) return;
+    let stopped = false;
+    const tick = async () => {
+      if (stopped || cardOpenRef.current) return;
+      try {
+        const r = await api<{ alerts: { spoken: string }[] }>("/api/bank/alerts", {});
+        if (stopped || !r.ok || !Array.isArray(r.alerts)) return;
+        for (const a of r.alerts) {
+          if (typeof a.spoken !== "string" || !a.spoken) continue;
+          addTurn("app", a.spoken);
+          await speak(a.spoken).catch(() => undefined);
+        }
+      } catch {
+        /* the next tick asks again */
+      }
+    };
+    const t = setInterval(() => void tick(), 20_000);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [begun, hasBankAccount, addTurn, speak]);
+
   const connected = walletConnected || Boolean(wallet?.connected);
   const nowMs = Date.now();
   const effCap = effectiveCap(wallet?.cap ?? null, appLimit); // the lower of the wallet's limit and this app's own
@@ -1401,6 +1456,12 @@ export default function Home() {
         <main className="board" id="top">
           <BoardTop name="" today={today} connected={connected} judge={Boolean(wallet?.judge)} onConnect={firebaseConfigured() ? () => void connectWallet() : undefined} onSettings={() => setSheet("settings")} />
           {noteEl}
+          {bank && (
+            <div className="card bankbtn">
+              <button type="button" className="btn primary" onClick={() => setBankOn(true)}>Bank account</button>
+              <p className="note">{bank.mode === "live" ? "REAL MONEY" : "SANDBOX: play money"}</p>
+            </div>
+          )}
           <section className="row-1">
             <WalletStack
               judge={Boolean(wallet?.judge)}
@@ -1445,6 +1506,7 @@ export default function Home() {
         {requestEl && <Sheet label="Payment request from a shop" bare>{requestEl}</Sheet>}
         {setupEl && <Sheet label="First-time setup" bare>{setupEl}</Sheet>}
         {limitEl && <Sheet label="Change your weekly limit" bare>{limitEl}</Sheet>}
+        {bankEl && <Sheet label="Bank account" bare>{bankEl}</Sheet>}
         {approveEl && <Sheet label="Approve payment" bare>{approveEl}</Sheet>}
         {sheet === "history" && (
           <Sheet label="Your payments" title="Your payments" onClose={() => setSheet(null)}>

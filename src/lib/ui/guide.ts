@@ -35,6 +35,7 @@ export const WAITS = {
   wallet: "One moment, I'm checking with your wallet.",
   server: "One moment, I'm checking with the server.",
   saving: "One moment, I'm saving it.",
+  bank: "One moment more, I'm still waiting for the bank.",
   pinSaved: "Your PIN is saved. One moment, I am getting your payment ready.",
 } as const;
 
