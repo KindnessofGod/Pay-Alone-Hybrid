@@ -368,3 +368,19 @@ html[data-embed] .dash{height:100dvh}
 .pay .hy-wrap{display:grid;gap:.5rem;margin:.2rem 0 .6rem}
 .hy-chip{margin:0;justify-self:center;display:inline-flex;gap:.4rem;align-items:center;font-size:.8rem;font-weight:700;padding:.3rem .8rem;border-radius:999px;background:rgba(195,232,143,.16);color:var(--lime)}
 @media (prefers-reduced-motion:no-preference){.hy li,.hy-dot{transition:background .3s,box-shadow .3s}}
+
+/* ---------- bank card (real-money mode) ---------- */
+.bankbtn{flex-direction:row;align-items:center;gap:1rem}
+.bankbtn .btn{width:auto;flex:1;background:var(--deep);color:#fff}
+.bankbtn .note{white-space:nowrap;font-weight:700}
+.sheet-back.bare:has(.bank) .sheet{width:min(46rem,100%)}
+.bank .bankbadge{display:inline-block;align-self:flex-start;padding:.2rem .8rem;border-radius:999px;background:rgba(255,255,255,.14);font-weight:800;letter-spacing:.02em}
+.bank .bankbadge.live{background:var(--bad);color:#fff}
+.bank .bankhelp{font-size:1.05rem;color:rgba(255,255,255,.88);overflow-wrap:anywhere}
+.bank .bankentry{min-height:4rem;letter-spacing:.3em;overflow-wrap:anywhere}
+.bank .bankinput{display:block;width:100%;font:inherit;font-size:1.3rem;padding:.7rem 1rem;border-radius:1.2rem;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;margin:.5rem 0}
+.bank .pad{max-width:26rem;width:100%;margin-inline:auto}
+@media (min-width:1024px){
+  .bank .stack{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  .bank .stack .primary,.bank .stack .quiet,.bank .stack .note{grid-column:1/-1}
+}

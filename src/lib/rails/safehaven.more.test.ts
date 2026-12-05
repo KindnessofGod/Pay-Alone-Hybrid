@@ -174,3 +174,10 @@ describe("account statement (the scoreboard's source of truth)", () => {
     await expect(sh.statement({ accountId: "acc1", fromDate: "", toDate: "2026-12-10" })).rejects.toMatchObject({ kind: "invalid_request" });
   });
 });
+
+describe("bank list", () => {
+  it("returns name and code, sorted by name, dropping malformed rows", async () => {
+    const { sh } = make({ "GET /transfers/banks": () => ({ statusCode: 200, data: [{ name: "STERLING BANK", bankCode: "000001" }, { name: "ACCESS BANK", bankCode: "000014" }, { name: "BAD", bankCode: "x/y" }] }) });
+    expect(await sh.bankList()).toEqual([{ name: "ACCESS BANK", code: "000014" }, { name: "STERLING BANK", code: "000001" }]);
+  });
+});

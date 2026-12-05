@@ -320,6 +320,16 @@ export function createSafeHaven(cfg: SafeHavenConfig) {
       return { items, pages: Number(j.pagination?.pages ?? 1) };
     },
 
+    /** Nigerian banks the transfer can reach: name and NIP code. */
+    async bankList(): Promise<{ name: string; code: string }[]> {
+      const j = await get("/transfers/banks");
+      if (j.statusCode !== 200 || !Array.isArray(j.data)) throw new SafeHavenError("unreachable", "The bank did not return the bank list.");
+      return j.data
+        .filter((b: any) => typeof b?.name === "string" && /^\d{3,6}$/.test(String(b?.bankCode ?? "")))
+        .map((b: any) => ({ name: String(b.name).trim(), code: String(b.bankCode) }))
+        .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
+    },
+
     async vasServices() {
       const j = await get("/vas/services");
       if (j.statusCode !== 200 || !Array.isArray(j.data)) throw new SafeHavenError("unreachable", "The bank did not return its services.");

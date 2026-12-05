@@ -2,6 +2,7 @@
 // The browser may send ONLY these events, each with only its own small fields. The server rebuilds the
 // record from the checked values, so a sentence, a name, an amount or a PIN cannot be stored even if
 // sent. Server-side events (pay_start, pay_finish ...) cannot be forged through here.
+import { BANK_STAGES } from "@/lib/ui/bankflow";
 import type { Store } from "../store";
 import { audit, type AuditFields } from "./audit";
 import { HttpError } from "./http";
@@ -63,6 +64,7 @@ const STEP_EVENTS: Record<string, { fields?: Record<string, Check>; optional?: R
   mic_reopened: {}, // the microphone had been left closed with no card open and the app reopened it
   audio_gap: { fields: { count: int(1000) } }, // the model's voice ran dry this many times since the last report
   client_error: { outcome: "fail", fields: { where: word, code: word } },
+  bank_ui_step: { outcome: oneOf("ok", "fail", "cancel"), fields: { stage: oneOf(...BANK_STAGES) } }, // the bank card moved to a step (a step name and how it went; never a number, name, code or PIN)
 };
 
 export function validateClientEvent(b: Record<string, unknown>): { event: string; fields: AuditFields } | null {

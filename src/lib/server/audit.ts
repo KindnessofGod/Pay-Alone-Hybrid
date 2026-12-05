@@ -3,6 +3,7 @@
 // Only WHITELISTED fields are kept, each with a strict shape. A PIN, a token or a name cannot get in:
 // unknown keys are dropped, and the allowed text fields are letters and underscores only (no digits).
 // An audit failure never breaks the payment.
+import { BANK_STAGES } from "@/lib/ui/bankflow";
 import type { Store } from "../store";
 import { randomToken } from "../secret";
 
@@ -51,7 +52,7 @@ const FIELDS: Record<string, Check> = {
   tab: oneOf("talk", "receipts", "privacy"),
   count: int(1000),
   where: word,
-  stage: oneOf("mic", "player", "connect", "session"),
+  stage: oneOf("mic", "player", "connect", "session", ...BANK_STAGES),
   close_code: int(65_535),
   who: oneOf("person", "assistant"),
   // Voice health (mic_health, every ~5 s while Live is on): counts, enums and booleans only.

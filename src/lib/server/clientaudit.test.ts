@@ -8,6 +8,14 @@ import { audit } from "./audit";
 afterEach(() => vi.restoreAllMocks());
 
 describe("client-reported events: a small fixed list, checked on the server", () => {
+  it("takes the bank card step log: a stage word and an outcome, nothing else", () => {
+    expect(validateClientEvent({ event: "bank_ui_step", stage: "idNumber", outcome: "ok" })).toEqual({ event: "bank_ui_step", fields: { outcome: "ok", stage: "idNumber" } });
+    expect(validateClientEvent({ event: "bank_ui_step", stage: "approve", outcome: "fail", idNumber: "12345678901", pin: "4826" })).toEqual({ event: "bank_ui_step", fields: { outcome: "fail", stage: "approve" } });
+    expect(validateClientEvent({ event: "bank_ui_step", stage: "08012345678", outcome: "ok" })).toBeNull();
+    expect(validateClientEvent({ event: "bank_ui_step", stage: "home", outcome: "maybe" })).toBeNull();
+    expect(validateClientEvent({ event: "bank_ui_step", outcome: "ok" })).toBeNull();
+  });
+
   it("accepts each allowed event with only its own fields", () => {
     expect(validateClientEvent({ event: "app_start" })).toEqual({ event: "app_start", fields: { outcome: "ok" } });
     expect(validateClientEvent({ event: "intent", source: "rules", ms: 12 })).toEqual({ event: "intent", fields: { outcome: "ok", source: "rules", ms: 12 } });
