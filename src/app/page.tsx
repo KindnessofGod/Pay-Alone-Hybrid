@@ -1313,7 +1313,11 @@ export default function Home() {
     if (!begun || !firebaseConfigured()) return;
     void api<{ mode: "off" | "sandbox" | "live"; hasAccount: boolean; consentVersion: string; consentText: string | null }>("/api/bank/account/status", {})
       .then((r) => {
-        if (r.ok && (r.mode === "sandbox" || r.mode === "live")) setBank({ mode: r.mode, hasAccount: Boolean(r.hasAccount), consentVersion: r.consentVersion, consentText: r.consentText ?? null });
+        // The sandbox bank is for the owner's own tests: shown only with ?bank=1 (kept for this tab), so the public
+        // site does not change until real money is switched on.
+        const optIn = typeof window !== "undefined" && (new URLSearchParams(window.location.search).get("bank") === "1" || sessionStorage.getItem("pa_bank") === "1");
+        if (optIn) sessionStorage.setItem("pa_bank", "1");
+        if (r.ok && (r.mode === "live" || (r.mode === "sandbox" && optIn))) setBank({ mode: r.mode, hasAccount: Boolean(r.hasAccount), consentVersion: r.consentVersion, consentText: r.consentText ?? null });
       })
       .catch(() => undefined);
   }, [begun]);
