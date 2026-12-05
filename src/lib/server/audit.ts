@@ -63,6 +63,7 @@ const FIELDS: Record<string, Check> = {
   ctx: oneOf("running", "suspended", "closed"),
   worklet: (v) => typeof v === "boolean",
   gaps: int(100_000),
+  money: oneOf("sandbox", "live"),
 };
 /** Kept in the person's own history but never printed. */
 const STORED_ONLY: Record<string, Check> = {
@@ -72,7 +73,7 @@ const STORED_ONLY: Record<string, Check> = {
 export type AuditFields = { outcome?: string; reason?: string; receiptId?: string; method?: "pin" | "passkey"; asset?: string; simulated?: boolean; source?: "on_device" | "cloud" | "rules" | "none"; guarded?: boolean; voice?: "natural" | "browser"; code?: string; ms?: number; requestId?: string; shopRequestId?: string; amountMinor?: string;
   sid?: string; t?: number; state?: string; speech?: string; mode?: string; chars?: number; choice?: string; index?: number; kind?: string; cloud_raced?: boolean; engine?: string; ok?: boolean;
   method_offered?: string; action?: string; shown?: boolean; tab?: string; count?: number; where?: string; stage?: string; close_code?: number; who?: string; command?: string; result?: string; intent?: string;
-  sent?: number; dropped?: number; paused?: boolean; hold?: string; level?: number; ctx?: string; worklet?: boolean; gaps?: number;
+  sent?: number; dropped?: number; paused?: boolean; hold?: string; level?: number; ctx?: string; worklet?: boolean; gaps?: number; money?: "sandbox" | "live";
 };
 
 export interface AuditRecord extends AuditFields {
