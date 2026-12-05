@@ -68,7 +68,7 @@ describe("bank payment: finish", () => {
     const { rail, calls } = fakeRail();
     const d = deps(rail);
     const s = await started(d);
-    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s) });
+    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s), newPayeeConfirmed: true });
     expect(f.ok).toBe(true);
     if (!f.ok) return;
     expect(calls.transfer).toHaveLength(1);
@@ -82,7 +82,7 @@ describe("bank payment: finish", () => {
     const { rail, calls } = fakeRail();
     const d = deps(rail);
     const s = await started(d);
-    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: { method: "confirm-button", challenge: s.challenge } });
+    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: { method: "confirm-button", challenge: s.challenge }, newPayeeConfirmed: true });
     expect(f).toMatchObject({ ok: false, reason: "tap_not_enough" });
     expect(calls.transfer).toHaveLength(0);
   });
@@ -90,18 +90,18 @@ describe("bank payment: finish", () => {
     const { rail, calls } = fakeRail();
     const d = deps(rail);
     const s = await started(d);
-    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s, "9173") });
+    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s, "9173"), newPayeeConfirmed: true });
     expect(f).toMatchObject({ ok: false, reason: "wrong" });
     expect(calls.transfer).toHaveLength(0);
     if (f.ok || !f.challenge) throw new Error("no fresh challenge");
-    const g = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin({ challenge: f.challenge }) });
+    const g = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin({ challenge: f.challenge }), newPayeeConfirmed: true });
     expect(g.ok).toBe(true);
   });
   it("cannot be paid twice: a replay sends nothing more", async () => {
     const { rail, calls } = fakeRail();
     const d = deps(rail);
     const s = await started(d);
-    const p = { requestId: s.requestId, proof: pin(s) };
+    const p = { requestId: s.requestId, proof: pin(s), newPayeeConfirmed: true };
     expect((await finishBankPayment(d, "u1", p)).ok).toBe(true);
     expect(await finishBankPayment(d, "u1", p)).toMatchObject({ ok: false });
     expect(calls.transfer).toHaveLength(1);
@@ -111,14 +111,14 @@ describe("bank payment: finish", () => {
     const d = deps(rail);
     const s = await started(d);
     await setUserPin(d as any, "u2", { pin: "7391" });
-    expect(await finishBankPayment(d, "u2", { requestId: s.requestId, proof: pin(s, "7391") })).toMatchObject({ ok: false, reason: "not_found" });
+    expect(await finishBankPayment(d, "u2", { requestId: s.requestId, proof: pin(s, "7391"), newPayeeConfirmed: true })).toMatchObject({ ok: false, reason: "not_found" });
     expect(calls.transfer).toHaveLength(0);
   });
   it("processing is NOT sent: it says processing and keeps a receipt to check later", async () => {
     const { rail } = fakeRail({ transfer: async (a) => ({ state: "processing", sessionId: "NIP2", paymentReference: a.paymentReference }) });
     const d = deps(rail);
     const s = await started(d);
-    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s) });
+    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s), newPayeeConfirmed: true });
     if (!f.ok) throw new Error("finish failed");
     expect(f.receipt.state).toBe("processing");
     expect(f.spoken).not.toMatch(/^Sent/);
@@ -129,7 +129,7 @@ describe("bank payment: finish", () => {
     const { rail } = fakeRail({ transfer: async () => { sent++; throw new SafeHavenError("outcome_unknown", "lost"); } });
     const d = deps(rail);
     const s = await started(d);
-    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s) });
+    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s), newPayeeConfirmed: true });
     if (!f.ok) throw new Error("finish failed");
     expect(f.receipt.state).toBe("unknown");
     expect(f.spoken).not.toMatch(/^Sent/);
@@ -139,13 +139,13 @@ describe("bank payment: finish", () => {
     const { rail } = fakeRail({ transfer: async () => { throw new SafeHavenError("rejected", "x", "No sufficient funds"); } });
     const d = deps(rail);
     const s = await started(d);
-    expect(await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s) })).toMatchObject({ ok: false, reason: "payment_failed" });
+    expect(await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s), newPayeeConfirmed: true })).toMatchObject({ ok: false, reason: "payment_failed" });
   });
   it("the PIN never appears in anything returned or stored", async () => {
     const { rail } = fakeRail();
     const d = deps(rail);
     const s = await started(d);
-    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s) });
+    const f = await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s), newPayeeConfirmed: true });
     expect(JSON.stringify(f) + JSON.stringify(s)).not.toContain("4826");
   });
 });
@@ -156,7 +156,7 @@ describe("bank payment: status check", () => {
     const { rail } = fakeRail({ transfer: async (a) => ({ state: "processing", paymentReference: a.paymentReference }), transferStatus: async () => ({ state, sessionId: "NIP2" }) });
     const d = deps(rail);
     const s = await started(d);
-    await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s) });
+    await finishBankPayment(d, "u1", { requestId: s.requestId, proof: pin(s), newPayeeConfirmed: true });
     const a = await statusBankPayment(d, "u1", { requestId: s.requestId });
     expect(a).toMatchObject({ ok: true, receipt: { state: "processing" } });
     state = "completed";
