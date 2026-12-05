@@ -168,7 +168,7 @@ export function describeStep(s: BankState): StepView {
     case "acct":
       return v("Account number", "Type the 10 digit account number on the keys.", { main: "Continue", back: true });
     case "amount":
-      return v("Amount in naira", "Type the amount in naira on the keys. Use a point for kobo.", { main: "Send", back: true });
+      return v("Amount in naira", "Type the amount in naira on the keys. Use a point for kobo.", { main: "Check the name", back: true });
     case "newPayee":
       return v("New person", `${s.quote?.readBack ?? ""} You have not sent to this person before.`.trim(), { options: [{ key: "1", label: "Confirm this new person" }, BACK] });
     case "approve":
